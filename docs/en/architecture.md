@@ -26,8 +26,12 @@ Features:
 * game mode selection (Round 12): STATE_MENU / STATE_PLAYING state machine,
   SELECT toggles DUEL/SCORE, RESET starts the game, visual indicator via
   player color (red = DUEL, blue = SCORE)
+* player selection (Round 14): console switch COLOR/BW selects 2P vs 1P mode
+  without extra RAM state; in 1P mode (B/W), P1 is driven by a defensive
+  computer AI (`UpdateAI`) that tracks the ball with a 4-frame reaction delay,
+  returns to center when the ball recedes, and suppresses P1 firing.
 
-There is intentionally no magic system, AI, scoring or HUD yet; the gameplay
+There is intentionally no magic system, offensive AI, or HUD yet; the gameplay
 rules are expected to evolve in later rounds without requiring architectural
 changes. The ball does not interact with the missiles. Ball x player contact is
 detected via the TIA latches (Round 6) and the ball is steered horizontally on

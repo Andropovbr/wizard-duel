@@ -31,9 +31,9 @@ class TestSymbols(unittest.TestCase):
                      "m0_x", "m0_y", "m1_x", "m1_y",
                       "m_active", "hit_flags", "fire_prev", "evCnt",
                       "evTbl", "evRow", "tempCount", "tblLen", "nullDelta",
-                      "HandleInput", "InitGame",
+                      "HandleInput", "InitGame", "UpdateAI",
                       "game_state", "game_mode", "select_prev", "reset_prev",
-                      "swchb_cur", "reset_held"):
+                      "swchb_cur", "reset_held", "ai_timer", "ai_dir"):
             self.assertIn(name, self.sym, f"missing symbol {name}")
 
     def test_reset_at_rom_origin(self):
@@ -46,7 +46,7 @@ class TestSymbols(unittest.TestCase):
                      "m_active", "hit_flags", "fire_prev", "evCnt",
                      "evTbl", "evRow", "tempCount", "tblLen", "nullDelta",
                      "game_state", "game_mode", "select_prev", "reset_prev",
-                     "swchb_cur", "reset_held"):
+                     "swchb_cur", "reset_held", "ai_timer", "ai_dir"):
             self.assertGreaterEqual(self.sym[name], 0x80)
             self.assertLessEqual(self.sym[name], 0xFF)
 

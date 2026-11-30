@@ -41,10 +41,10 @@ class MissileFireHarness:
         self.sym = _sym()
         self.cpu = Cpu(self.rom)
         self.cpu.reset()
-        # Release SELECT and RESET on the console switches (SWCHB riot[2]).
-        # Bit 1 = SELECT (active low), bit 0 = RESET (active low).
-        # 0x03 = both released (bits 1+0 set).
-        self.cpu.riot[2] = 0x03
+        # Release SELECT and RESET on the console switches (SWCHB riot[2]),
+        # with COLOR/BW switch set to COLOR (bit 3=1, 2P mode).
+        # Bit 3 = COLOR (0x08), bit 1 = SELECT (0x02), bit 0 = RESET (0x01) -> 0x0B.
+        self.cpu.riot[2] = 0x0B
         if boot_artifact:
             # Real hardware/Stella read the fire lines as pressed on the first
             # frames after reset (INPT latch state).
@@ -99,7 +99,7 @@ class MissileFireHarness:
         # Simulate RESET falling edge: press then release.
         self.cpu.riot[2] = 0x00                 # press RESET
         self.run_frame()                        # frame 1: reset_held set, still menu
-        self.cpu.riot[2] = 0x03                 # release RESET
+        self.cpu.riot[2] = 0x0B                 # release RESET
         self.run_frame()                        # frame 2: InitGame + first playing frame
 
 
@@ -108,7 +108,7 @@ class TestBoot(unittest.TestCase):
         """Simulate a RESET press+release (falling edge) to trigger InitGame."""
         h.cpu.riot[2] = 0x00     # press RESET
         h.run_frame()            # reset_held set, still menu
-        h.cpu.riot[2] = 0x03     # release RESET
+        h.cpu.riot[2] = 0x0B     # release RESET
         h.run_frame()            # InitGame + first playing frame
 
     def test_boot_with_released_buttons_no_missiles(self):
