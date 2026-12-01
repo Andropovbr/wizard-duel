@@ -45,14 +45,15 @@ class TestRamLimit(unittest.TestCase):
         self.assertEqual(self.used + self.available, RAM_LIMIT)
 
     def test_round3_ram_usage(self):
-        # Round 14 (basic AI) RAM: players/ball/missiles/hp/flags (15,
+        # Round 15 (progressive ball speed) RAM: players/ball/missiles/hp/flags (15,
         # including ball_contact_flags) + fire_prev/evCnt (2) +
         # game_state/game_mode/select_prev/reset_prev/swchb_cur/reset_held (6) +
         # score_p0/score_p1/pending_rally_reset (3) +
         # ai_timer/ai_dir (2) +
+        # ball_hits/ball_subx (2) +
         # event table (60: dummy + 10 entries + marker) + builder temps (4) +
-        # nullDelta (1) = 93 bytes ($80-$DC).
-        self.assertEqual(self.used, 93)
+        # nullDelta (1) = 95 bytes ($80-$DE).
+        self.assertEqual(self.used, 95)
 
 
 if __name__ == "__main__":
