@@ -31,6 +31,11 @@ Funcionalidades:
   2P vs 1P sem estado adicional na RAM; em 1P (B/W), P1 é controlado por
   uma IA defensiva (`UpdateAI`) que acompanha a bola com atraso de reação
   de 4 frames, retorna ao centro quando a bola se afasta e suprime os disparos de P1.
+* aceleração horizontal progressiva da bola (Rodada 15): rebatidas válidas nos
+  paddles (`ball_hits`, limitado a 12) avançam um acumulador subpixel determinístico
+  (`ball_subx`) em `UpdateBall` por cinco faixas de 1,00 a 2,00 px/frame usando
+  passos de 1 ou 2 px/frame com clamping em `[BALL_X_MIN, BALL_X_MAX]`; a
+  velocidade é restaurada em `InitGame` e `ResetRally` (gol ou KO no SCORE).
 
 Intencionalmente ainda não há sistema de magia, IA ofensiva ou HUD; as regras
 de jogo devem evoluir nas próximas rodadas sem exigir mudanças arquiteturais.

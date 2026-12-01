@@ -30,6 +30,11 @@ Features:
   without extra RAM state; in 1P mode (B/W), P1 is driven by a defensive
   computer AI (`UpdateAI`) that tracks the ball with a 4-frame reaction delay,
   returns to center when the ball recedes, and suppresses P1 firing.
+* progressive horizontal ball speed (Round 15): valid paddle rebounds
+  (`ball_hits`, capped at 12) increment a deterministic subpixel accumulator
+  (`ball_subx`) in `UpdateBall` across five tiers from 1.00 to 2.00 px/frame
+  using 1/2 px/frame steps clamped to `[BALL_X_MIN, BALL_X_MAX]`; speed resets
+  on `InitGame` and `ResetRally` (goal or KO in SCORE).
 
 There is intentionally no magic system, offensive AI, or HUD yet; the gameplay
 rules are expected to evolve in later rounds without requiring architectural

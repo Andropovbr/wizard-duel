@@ -30,7 +30,9 @@ class Mini6502:
         self.rom = rom
         self.ram = bytearray(128)  # RIOT RAM $80-$FF
         self.a = 0
-        self.sr = 0  # NV-BDIZC; only N, Z, C are used here
+        self.x = 0
+        self.y = 0
+        self.sr = 0  # NV-BDIZC; only N, Z, C, V are used here
 
     def read(self, addr):
         if ROM_ORIGIN <= addr <= 0xFFFF:
@@ -45,25 +47,31 @@ class Mini6502:
             return
         raise AssertionError(f"write outside RAM: ${addr:04X}")
 
-    def load(self, value):
+    def _set_nz(self, value):
         value &= 0xFF
-        self.sr &= 0x01  # keep C, clear N/Z
+        self.sr &= ~0x82
         if value & 0x80:
             self.sr |= 0x80
         if value == 0:
             self.sr |= 0x02
-        self.a = value
+        return value
 
-    def cmp_imm(self, value):
+    def load(self, value):
+        self.a = self._set_nz(value)
+
+    def _cmp(self, reg, value):
         value &= 0xFF
-        t = (self.a - value) & 0xFFFF
-        self.sr &= 0x01  # keep C, clear N/Z
+        t = (reg - value) & 0xFFFF
+        self.sr &= ~0x83  # clear N, Z, C
         if t & 0x80:
             self.sr |= 0x80
         if (t & 0xFF) == 0:
             self.sr |= 0x02
-        if self.a >= value:
+        if reg >= value:
             self.sr |= 0x01
+
+    def cmp_imm(self, value):
+        self._cmp(self.a, value)
 
     def adc(self, value):
         carry = self.sr & 0x01
@@ -80,6 +88,9 @@ class Mini6502:
             self.sr |= 0x40
         self.a = s & 0xFF
 
+    def sbc(self, value):
+        self.adc(value ^ 0xFF)
+
     def run(self, entry):
         pc = entry
         steps = 0
@@ -94,8 +105,35 @@ class Mini6502:
             elif op == 0xA9:  # LDA #imm
                 self.load(self.read(pc + 1))
                 pc += 2
+            elif op == 0xB9:  # LDA abs,Y
+                lo = self.read(pc + 1)
+                hi = self.read(pc + 2)
+                addr = ((lo | (hi << 8)) + self.y) & 0xFFFF
+                self.load(self.read(addr))
+                pc += 3
+            elif op == 0xBD:  # LDA abs,X
+                lo = self.read(pc + 1)
+                hi = self.read(pc + 2)
+                addr = ((lo | (hi << 8)) + self.x) & 0xFFFF
+                self.load(self.read(addr))
+                pc += 3
+            elif op == 0xA6:  # LDX zp
+                self.x = self._set_nz(self.read(self.read(pc + 1)))
+                pc += 2
+            elif op == 0xA2:  # LDX #imm
+                self.x = self._set_nz(self.read(pc + 1))
+                pc += 2
+            elif op == 0xAA:  # TAX
+                self.x = self._set_nz(self.a)
+                pc += 1
+            elif op == 0xA8:  # TAY
+                self.y = self._set_nz(self.a)
+                pc += 1
             elif op == 0xC9:  # CMP #imm
                 self.cmp_imm(self.read(pc + 1))
+                pc += 2
+            elif op == 0xE0:  # CPX #imm
+                self._cmp(self.x, self.read(pc + 1))
                 pc += 2
             elif op == 0x85:  # STA zp
                 self.write(self.read(pc + 1), self.a)
@@ -103,8 +141,23 @@ class Mini6502:
             elif op == 0x18:  # CLC
                 self.sr &= 0xFE
                 pc += 1
+            elif op == 0x38:  # SEC
+                self.sr |= 0x01
+                pc += 1
+            elif op == 0x29:  # AND #imm
+                self.a = self._set_nz(self.a & self.read(pc + 1))
+                pc += 2
             elif op == 0x65:  # ADC zp
                 self.adc(self.read(self.read(pc + 1)))
+                pc += 2
+            elif op == 0x69:  # ADC #imm
+                self.adc(self.read(pc + 1))
+                pc += 2
+            elif op == 0xE5:  # SBC zp
+                self.sbc(self.read(self.read(pc + 1)))
+                pc += 2
+            elif op == 0xE9:  # SBC #imm
+                self.sbc(self.read(pc + 1))
                 pc += 2
             elif op == 0xD0:  # BNE rel
                 rel = self.read(pc + 1)
@@ -114,6 +167,22 @@ class Mini6502:
                     pc += 2
                 else:
                     pc = (pc + 2 + rel) & 0xFFFF
+            elif op == 0x90:  # BCC rel
+                rel = self.read(pc + 1)
+                if rel & 0x80:
+                    rel -= 0x100
+                if self.sr & 0x01:  # C set -> not taken
+                    pc += 2
+                else:
+                    pc = (pc + 2 + rel) & 0xFFFF
+            elif op == 0xB0:  # BCS rel
+                rel = self.read(pc + 1)
+                if rel & 0x80:
+                    rel -= 0x100
+                if self.sr & 0x01:  # C set -> taken
+                    pc = (pc + 2 + rel) & 0xFFFF
+                else:
+                    pc += 2
             elif op == 0x4C:  # JMP abs
                 lo = self.read(pc + 1)
                 hi = self.read(pc + 2)
@@ -138,11 +207,7 @@ class Mini6502:
                 addr = self.read(pc + 1)
                 val = (self.read(addr) + 1) & 0xFF
                 self.write(addr, val)
-                self.sr &= ~0x82  # clear N and Z
-                if val == 0:
-                    self.sr |= 0x02
-                if val & 0x80:
-                    self.sr |= 0x80
+                self._set_nz(val)
                 pc += 2
             else:
                 raise AssertionError(
@@ -313,7 +378,8 @@ class TestBallRamBudget(unittest.TestCase):
         # select_prev, reset_prev, swchb_cur, reset_held (6 bytes) = 88 bytes.
         # SCORE mode adds score_p0, score_p1, pending_rally_reset (3) = 91 bytes.
         # Round 14 adds ai_timer, ai_dir (2 bytes) = 93 bytes.
-        self.assertEqual(self.used, 93)
+        # Round 15 adds ball_hits, ball_subx (2 bytes) = 95 bytes.
+        self.assertEqual(self.used, 95)
 
 
 class TestEventKernel(unittest.TestCase):

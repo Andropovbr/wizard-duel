@@ -462,26 +462,16 @@ OverscanWait:
     ; input.  Branchy, but its cost window keeps the first WSYNC on the same
     ; boundary (see ProcessHitEffects below).
     JSR ProcessHitEffects   ; 6 + 60..80
-    ; Round 9/10/11: 8 cycles of padding.  The kernel now ends on the
-    ; end-marker entry: the marker path reaches .kernelEnd at K+46 (K = last
-    ; kernel WSYNC landing; Round 9 was K+44, Round 10 K+50 - the Round 11
-    ; table-direct apply is 4 cycles shorter).  From K+46 the epilogue (22) +
-    ; JSR (6) + collision body (117 incl. RTS; Round 6 added 33 for the ball
-    ; contact pass) + JSR (6) + rebound body (27 incl. RTS; Round 7) + JSR (6)
-    ; + hit-effects body (62..80 incl. RTS) + NOPs (8) + LDX (2) put the first
-    ; countdown WSYNC write on K+306..K+326, inside (K+304, K+380), so the
-    ; alignment snaps it to K+380.  Without the padding the write could land
-    ; on K+304 or earlier, splitting the region over fewer lines.  Round 7
-    ; pushed the write out of the Round 9/10/11 window (K+269..K+287, snapped
-    ; to K+304), so OVERSCAN_LOOP_COUNT dropped from 6 to 5: five iterations
-    ; then reach K+684, and the JMP + VSYNC preamble that follow align the
-    ; next frame's first VSYNC WSYNC to K+760.  The overscan stays exactly
-    ; 10 lines (K+76..K+760) on every path.  The NOPs replace the cycles that
-    ; used to come from the scanCnt epilogue (DEC/BEQ) + one extra WSYNC.
-    NOP                     ; 2
-    NOP                     ; 2
-    NOP                     ; 2
-    NOP                     ; 2
+    ; Round 15: the 8 cycles of NOP padding (from Round 9/10/11) are removed
+    ; to offset the +18 cycles added in ApplyBallRebound for branchless
+    ; rebound counting (body 27 -> 45 cycles).  From K+46 (or K+45 in emu)
+    ; the epilogue (22) + JSR/ProcessCollisions (123) + JSR/ApplyBallRebound
+    ; (51) + JSR/ProcessHitEffects (76..122 across DUEL/SCORE/KO paths) +
+    ; LDX (2) + STA WSYNC (3) put the first countdown WSYNC write on
+    ; K+322..K+369, inside (K+304, K+380] with >= 11 cycles margin on both
+    ; sides, snapping to K+380.  With OVERSCAN_LOOP_COUNT = 5, five iterations
+    ; reach K+684 and the next frame's first VSYNC WSYNC lands on K+760,
+    ; keeping the overscan at exactly 10 lines on every path.
     LDX #OVERSCAN_LOOP_COUNT ; 2
 .overscanLoop:
     STA WSYNC               ; 3   one overscan line per iteration
@@ -659,6 +649,8 @@ ResetRally:
     STA pending_rally_reset
     STA ai_timer
     STA ai_dir
+    STA ball_hits
+    STA ball_subx
     RTS
 
 ; =============================================================================
@@ -943,17 +935,67 @@ UpdateBall:
     STA ball_dy             ; 3
 .noTop:
 
-    ; ---- Move one pixel on both axes ----
+    ; ---- Compute extra horizontal pixel (Carry=0 -> 1 px, Carry=1 -> 2 px) ----
+    ; Round 15: ball_hits indexes ballFracTbl (0..12). Values < $FF clear
+    ; Carry on CMP #$FF and add to ball_subx (Carry=1 on overflow).
+    ; Level 4 (12+ hits) holds $FF -> CMP #$FF sets Carry=1 directly (2 px).
+    LDA ball_hits           ; 3
+    CMP #BALL_HITS_MAX      ; 2
+    BCC .hitsInRange        ; 2/3
+    LDA #BALL_HITS_MAX      ; 2   defensive cap
+.hitsInRange:
+    TAY                     ; 2   Y = clamped ball_hits (0..12)
+    LDA ballFracTbl,Y       ; 4   $00, $40, $80, $C0, or $FF
+    CMP #$FF                ; 2   level 4 sentinel? (clears Carry if < $FF)
+    BCS .stepReady          ; 2/3 Carry=1 -> 2 px/frame
+    ADC ball_subx           ; 3   accumulate subpixel (Carry = 0 or 1)
+    STA ball_subx           ; 3
+.stepReady:
+
+    ; ---- Move horizontally by 1 or 2 px (Carry = 0/1), clamping to arena ----
+    ; Note: LDA and BMI preserve Carry.
+    LDA ball_dx             ; 3
+    BMI .moveLeft           ; 2/3
     LDA ball_x              ; 3
-    CLC                     ; 2
-    ADC ball_dx             ; 3
+    ADC #1                  ; 2   +1 if Carry=0, +2 if Carry=1
+    CMP #BALL_X_MAX         ; 2
+    BCC .storeX             ; 2/3 < 159 -> store directly
+    LDA #BALL_X_MAX         ; 2   clamp to right edge (159)
+    JMP .storeX             ; 3
+.moveLeft:
+    LDA ball_x              ; 3
+    BCS .left2              ; 2/3 Carry=1 -> subtract 2
+    SEC                     ; 2
+    SBC #1                  ; 2   subtract 1 (Carry=1 iff >= 0)
+    BCS .storeX             ; 2/3
+    LDA #BALL_X_MIN         ; 2   clamp to left edge (0)
+    JMP .storeX             ; 3
+.left2:
+    SBC #2                  ; 2   Carry=1 already -> subtract 2 (Carry=1 iff >= 0)
+    BCS .storeX             ; 2/3
+    LDA #BALL_X_MIN         ; 2   clamp to left edge (0)
+.storeX:
     STA ball_x              ; 3
+
+    ; ---- Move vertically by 1 scanline (unchanged) ----
     LDA ball_y              ; 3
     CLC                     ; 2
     ADC ball_dy             ; 3
     STA ball_y              ; 3
 .done:
     RTS                     ; 6
+
+; Progressive speed lookup table (Round 15):
+; Maps ball_hits (0..12) to per-frame subpixel increment (in 1/256 px),
+; or $FF sentinel for constant 2.00 px/frame.
+ballFracTbl:
+    DC.B $00, $00, $00      ; 0..2 hits  -> level 0: 1.00 px/frame
+    DC.B $40, $40, $40      ; 3..5 hits  -> level 1: 1.25 px/frame ([1,1,1,2])
+    DC.B $80, $80, $80      ; 6..8 hits  -> level 2: 1.50 px/frame ([1,2,1,2])
+    DC.B $C0, $C0, $C0      ; 9..11 hits -> level 3: 1.75 px/frame ([1,2,2,2])
+    DC.B $FF                ; 12+ hits   -> level 4: 2.00 px/frame ([2,2,2,2])
+
+
 
 ; =============================================================================
 ; UpdateMissiles
@@ -1309,12 +1351,28 @@ ApplyBallRebound:
     TAY                     ; 2   Y = index
     LDA reboundTbl,Y        ; 4   new ball_dx
     STA ball_dx             ; 3
+    ; Round 15: count valid paddle rebounds (only when contact reversed
+    ; horizontal direction, ignoring persistent consecutive-frame contacts
+    ; and wrong-side hits).  Clamped to BALL_HITS_MAX (12) in 16..18 cycles
+    ; (total body 43..45 cycles; overscan WSYNC lands on K+320..K+369 inside
+    ; (K+304, K+380] with >= 11 cycles margin on both sides).
+    LDA reboundIncTbl,Y     ; 4   0 or 1
+    CLC                     ; 2
+    ADC ball_hits           ; 3   ball_hits + (0 or 1)
+    CMP #BALL_HITS_MAX      ; 2
+    BCC .hitsOk             ; 2/3 < 12 -> keep
+    LDA #BALL_HITS_MAX      ; 2   clamp to 12
+.hitsOk:
+    STA ball_hits           ; 3
     RTS                     ; 6
 
     ALIGN 16
 reboundTbl:
     DC.B DIR_RIGHT, DIR_RIGHT, DIR_LEFT, DIR_LEFT   ; old dx right (slot 0)
     DC.B DIR_LEFT,  DIR_RIGHT, DIR_LEFT, DIR_LEFT   ; old dx left  (slot 1)
+reboundIncTbl:
+    DC.B 0, 0, 1, 1         ; old dx right: P1/both reversed dx -> +1
+    DC.B 0, 1, 0, 0         ; old dx left:  P0 reversed dx      -> +1
 
 ; =============================================================================
 ; ProcessHitEffects (Round 5)
@@ -2367,6 +2425,12 @@ pending_rally_reset DS 1     ; SCORE mode: set on goal/KO, cleared by ResetRally
 ; delay; ai_dir holds the current direction (NONE=0, UP=1, DOWN=2).
 ai_timer     DS 1            ; AI reaction timer (re-evaluates every 4 frames)
 ai_dir       DS 1            ; AI current direction (0=none, 1=up, 2=down)
+
+; Progressive ball speed state (Round 15). ball_hits counts valid paddle
+; rebounds in the current rally (0..BALL_HITS_MAX); ball_subx accumulates
+; 1/256-pixel horizontal increments per frame (Carry selects 1 vs 2 px).
+ball_hits    DS 1            ; accumulated valid paddle rebounds (0..12)
+ball_subx    DS 1            ; horizontal subpixel accumulator (0..255)
 
 
 ; Event table: 5-byte dummy at offset 0 (all-zero regs so the kernel's

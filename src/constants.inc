@@ -537,4 +537,19 @@ AI_PADDLE_CENTER_OFFSET = 8           ; paddle center = P1Y + 8 (for 18-line pad
 AI_REACTION_MASK        = %00000011   ; re-evaluate decision every 4 frames (ai_timer & 3 == 0)
 AI_DIR_NONE             = 0
 AI_DIR_UP               = 1
-AI_DIR_DOWN             = 2
+AI_DIR_DOWN             = 2
+
+; ---------------------------------------------------------------------------
+; Progressive ball speed constants (Round 15)
+; ---------------------------------------------------------------------------
+; Horizontal speed progresses deterministically with accumulated valid paddle
+; rebounds (ball_hits, 0..BALL_HITS_MAX), using an 8-bit fractional accumulator
+; (ball_subx) added each frame to select 1 px (Carry=0) vs 2 px (Carry=1):
+;   0..2  hits -> +$00/frame -> 1.00 px/frame ([1, 1, 1, 1])
+;   3..5  hits -> +$40/frame -> 1.25 px/frame ([1, 1, 1, 2])
+;   6..8  hits -> +$80/frame -> 1.50 px/frame ([1, 2, 1, 2])
+;   9..11 hits -> +$C0/frame -> 1.75 px/frame ([1, 2, 2, 2])
+;   12+   hits -> $FF sentinel (Carry=1) -> 2.00 px/frame ([2, 2, 2, 2])
+BALL_HITS_MAX           = 12          ; rebound cap (level 4 max speed)
+
+
