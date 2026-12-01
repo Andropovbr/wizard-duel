@@ -657,6 +657,8 @@ ResetRally:
     STA ball_contact_flags
     STA fire_prev
     STA pending_rally_reset
+    STA ai_timer
+    STA ai_dir
     RTS
 
 ; =============================================================================
@@ -734,7 +736,13 @@ UpdatePlayers:
     INC P0Y                 ; 5
 .p0DownDone:
 
-    ; Player 1 - up
+    ; Check 1P vs 2P mode (COLOR/BW console switch via swchb_cur)
+    ; 1 = COLOR (2P mode: human joystick), 0 = B/W (1P mode: computer AI)
+    LDA swchb_cur           ; 3
+    AND #COLOR_BW_BIT       ; 2
+    BEQ .p1AIMode           ; 2/3  bit 3 == 0 -> B/W (1P mode)
+
+    ; Player 1 - up (2P mode: Joystick 2)
     LDA SWCHA               ; 4
     AND #JOY2_UP            ; 2
     BNE .p1UpDone           ; 2/3
@@ -743,7 +751,7 @@ UpdatePlayers:
     DEC P1Y                 ; 5
 .p1UpDone:
 
-    ; Player 1 - down
+    ; Player 1 - down (2P mode: Joystick 2)
     LDA SWCHA               ; 4
     AND #JOY2_DOWN          ; 2
     BNE .p1DownDone         ; 2/3
@@ -752,8 +760,102 @@ UpdatePlayers:
     BCS .p1DownDone         ; 2/3
     INC P1Y                 ; 5
 .p1DownDone:
-
     RTS                     ; 6
+
+.p1AIMode:
+    JSR UpdateAI            ; 6+~40  run single-player AI movement
+    RTS                     ; 6
+
+; =============================================================================
+; UpdateAI (Round 14)
+;
+; Single-player (1P / B-W) AI for Player 1.
+; Evaluates ball position vs P1 paddle center every 4 frames (reaction delay).
+; When ball moves right (towards P1): tracks ball_y.
+; When ball moves left (away from P1): returns to P1_Y_INIT (centered).
+; Deadzone of +-2 scanlines prevents jitter around target.
+; Moves at most 1 scanline per frame, respecting PLAYER_Y_MIN and PLAYER_Y_MAX.
+; =============================================================================
+UpdateAI:
+    INC ai_timer            ; 5
+    LDA ai_timer            ; 3
+    AND #AI_REACTION_MASK   ; 2   %00000011 -> 0 every 4 frames
+    BNE .applyMove          ; 2/3
+
+    ; ---- Decision frame: compute new ai_dir ----
+    ; Compute P1_CENTER (8..174) in X
+    LDA P1Y                 ; 3
+    CLC                     ; 2
+    ADC #AI_PADDLE_CENTER_OFFSET ; 2
+    TAX                     ; 2   X = P1_CENTER
+
+    ; Determine target row (0..183) in A
+    LDA ball_dx             ; 3
+    CMP #DIR_RIGHT          ; 2
+    BEQ .targetBall         ; 2/3
+    LDA #(P1_Y_INIT + AI_PADDLE_CENTER_OFFSET) ; 2  return to arena center
+    JMP .gotTarget          ; 3
+.targetBall:
+    LDA ball_y              ; 3
+.gotTarget:
+    STA tempSwap            ; 3   tempSwap = target
+    TXA                     ; 2   A = P1_CENTER
+    CMP tempSwap            ; 3
+    BEQ .inDeadzone          ; 2/3
+    BCC .targetBelow        ; 2/3
+
+    ; Target is above P1_CENTER (P1_CENTER > target)
+    SEC                     ; 2
+    SBC tempSwap            ; 3   A = P1_CENTER - target (> 0)
+    CMP #(AI_DEADZONE + 1)  ; 2
+    BCS .moveUp             ; 2/3
+    JMP .inDeadzone         ; 3
+.moveUp:
+    LDA #AI_DIR_UP          ; 2
+    STA ai_dir              ; 3
+    JMP .applyMove          ; 3
+
+.targetBelow:
+    ; Target is below P1_CENTER (target > P1_CENTER)
+    LDA tempSwap            ; 3
+    SEC                     ; 2
+    SBC P1Y                 ; 3
+    SEC                     ; 2
+    SBC #AI_PADDLE_CENTER_OFFSET ; 2  A = target - P1_CENTER (> 0)
+    CMP #(AI_DEADZONE + 1)  ; 2
+    BCS .moveDown           ; 2/3
+    JMP .inDeadzone         ; 3
+.moveDown:
+    LDA #AI_DIR_DOWN        ; 2
+    STA ai_dir              ; 3
+    JMP .applyMove          ; 3
+
+.inDeadzone:
+    LDA #AI_DIR_NONE        ; 2
+    STA ai_dir              ; 3
+
+.applyMove:
+    LDA ai_dir              ; 3
+    CMP #AI_DIR_UP          ; 2
+    BEQ .doMoveUp           ; 2/3
+    CMP #AI_DIR_DOWN        ; 2
+    BEQ .doMoveDown         ; 2/3
+    RTS                     ; 6
+
+.doMoveUp:
+    LDA P1Y                 ; 3
+    BEQ .moveDone           ; 2/3  clamp at PLAYER_Y_MIN (0)
+    DEC P1Y                 ; 5
+.moveDone:
+    RTS                     ; 6
+
+.doMoveDown:
+    LDA P1Y                 ; 3
+    CMP #PLAYER_Y_MAX       ; 2
+    BCS .moveDone           ; 2/3  clamp at PLAYER_Y_MAX
+    INC P1Y                 ; 5
+    RTS                     ; 6
+
 
 ; =============================================================================
 ; UpdateBall
@@ -888,6 +990,11 @@ UpdateMissiles:
     BNE .p0NotPressed       ; 2/3
     INX                     ; 2   bit 0
 .p0NotPressed:
+    ; In 1P mode (B/W switch: COLOR_BW_BIT == 0), P1 fire is suppressed
+    LDA swchb_cur           ; 3
+    AND #COLOR_BW_BIT       ; 2
+    BEQ .p1NotPressed       ; 2/3  1P mode -> skip P1 fire button
+
     LDA INPT5               ; 3   P1 fire button
     AND #$80                ; 2
     BNE .p1NotPressed       ; 2/3
@@ -2255,6 +2362,12 @@ reset_held  DS 1            ; nonzero while RESET is held in menu
 score_p0     DS 1            ; SCORE mode: Player 0 score (0..255)
 score_p1     DS 1            ; SCORE mode: Player 1 score (0..255)
 pending_rally_reset DS 1     ; SCORE mode: set on goal/KO, cleared by ResetRally
+
+; Single-player AI state (Round 14). ai_timer counts frames for reaction
+; delay; ai_dir holds the current direction (NONE=0, UP=1, DOWN=2).
+ai_timer     DS 1            ; AI reaction timer (re-evaluates every 4 frames)
+ai_dir       DS 1            ; AI current direction (0=none, 1=up, 2=down)
+
 
 ; Event table: 5-byte dummy at offset 0 (all-zero regs so the kernel's
 ; pre-first-event apply writes only AUDV0), then up to EV_MAX_EVENTS real

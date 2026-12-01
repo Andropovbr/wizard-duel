@@ -27,8 +27,12 @@ Funcionalidades:
 * seleção de modo de jogo (Rodada 12): máquina de estados STATE_MENU /
   STATE_PLAYING, SELECT alterna DUEL/SCORE, RESET inicia o jogo, indicador
   visual via cor do jogador (vermelho = DUEL, azul = SCORE)
+* seleção de jogadores (Rodada 14): chave do console COLOR/BW seleciona
+  2P vs 1P sem estado adicional na RAM; em 1P (B/W), P1 é controlado por
+  uma IA defensiva (`UpdateAI`) que acompanha a bola com atraso de reação
+  de 4 frames, retorna ao centro quando a bola se afasta e suprime os disparos de P1.
 
-Intencionalmente ainda não há sistema de magia, IA, placar ou HUD; as regras
+Intencionalmente ainda não há sistema de magia, IA ofensiva ou HUD; as regras
 de jogo devem evoluir nas próximas rodadas sem exigir mudanças arquiteturais.
 A bola não interage com os mísseis. O contato bola x jogador é detectado pelos
 latches do TIA (Rodada 6) e a bola é conduzida horizontalmente no contato

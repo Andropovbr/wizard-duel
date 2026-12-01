@@ -312,7 +312,8 @@ class TestBallRamBudget(unittest.TestCase):
         # (CONTACT_P0/CONTACT_P1).  Round 12 adds game_state, game_mode,
         # select_prev, reset_prev, swchb_cur, reset_held (6 bytes) = 88 bytes.
         # SCORE mode adds score_p0, score_p1, pending_rally_reset (3) = 91 bytes.
-        self.assertEqual(self.used, 91)
+        # Round 14 adds ai_timer, ai_dir (2 bytes) = 93 bytes.
+        self.assertEqual(self.used, 93)
 
 
 class TestEventKernel(unittest.TestCase):

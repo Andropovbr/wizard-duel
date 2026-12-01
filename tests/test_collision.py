@@ -69,10 +69,10 @@ class CollisionHarness:
         self.sym = _sym()
         self.cpu = Cpu(self.rom)
         self.cpu.reset()
-        # Release SELECT and RESET on the console switches (SWCHB riot[2]).
-        # Bit 1 = SELECT (active low), bit 0 = RESET (active low).
-        # 0x03 = both released (bits 1+0 set).
-        self.cpu.riot[2] = 0x03
+        # Release SELECT and RESET on the console switches (SWCHB riot[2]),
+        # with COLOR/BW switch set to COLOR (bit 3=1, 2P mode).
+        # Bit 3 = COLOR (0x08), bit 1 = SELECT (0x02), bit 0 = RESET (0x01) -> 0x0B.
+        self.cpu.riot[2] = 0x0B
         if boot_artifact:
             # Real hardware/Stella read the fire lines as pressed on the first
             # frames after reset (INPT latch state).
@@ -165,7 +165,7 @@ class CollisionHarness:
         # Simulate RESET falling edge: press then release.
         self.cpu.riot[2] = 0x00                        # press RESET (+ SELECT artifact)
         self.run_frame()                                # reset_held set, still menu
-        self.cpu.riot[2] = 0x03                        # release RESET
+        self.cpu.riot[2] = 0x0B                        # release RESET
         self.run_frame()                                # InitGame + playing
         # Force DUEL mode: the RESET+SELECT artifact above toggles game_mode
         # to 1 (SCORE) via a spurious SELECT edge.  The harness simulates

@@ -521,5 +521,20 @@ RALLY_RESET_P1_GOAL = 3
 ; Console switches (SWCHB, $0282, active low):
 ;   D7 = difficulty P1, D6 = difficulty P0, D3 = Color/BW,
 ;   D1 = SELECT, D0 = RESET
-SELECT_BIT = %00000010
-RESET_BIT  = %00000001
+SELECT_BIT   = %00000010
+RESET_BIT    = %00000001
+COLOR_BW_BIT = %00001000  ; bit 3: 1 = COLOR (2P mode), 0 = B/W (1P mode)
+SWCHB_DEFAULT = (SELECT_BIT | RESET_BIT | COLOR_BW_BIT)
+
+; ---------------------------------------------------------------------------
+; Single-player AI constants (Round 14)
+; ---------------------------------------------------------------------------
+; AI tracks the ball vertically when approaching P1 (ball_dx == DIR_RIGHT),
+; or returns to arena center (P1_Y_INIT) when the ball recedes (DIR_LEFT).
+; Evaluates decisions periodically every 4 frames (reaction delay).
+AI_DEADZONE             = 2           ; +-2 scanlines deadzone around paddle center
+AI_PADDLE_CENTER_OFFSET = 8           ; paddle center = P1Y + 8 (for 18-line paddle)
+AI_REACTION_MASK        = %00000011   ; re-evaluate decision every 4 frames (ai_timer & 3 == 0)
+AI_DIR_NONE             = 0
+AI_DIR_UP               = 1
+AI_DIR_DOWN             = 2
