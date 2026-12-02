@@ -401,3 +401,37 @@ estrutura do quadro: despacho por tabelas em `.emitObj`
 gameplay 4951+ -> 4566 ciclos, margem efetiva +298 ciclos), e
 `tools/benchmark.py` passou a medir menu e gameplay separadamente.
 
+### Rodada 16B: rebatidas direcionais e reancoragem do overscan
+
+A Rodada 16B estende `ApplyBallRebound` (Overscan) para calcular a zona
+vertical de contato no paddle `u = clamp((ball_y + 1) - paddle_y, 0, 18)` via
+`zoneTbl` e atualizar `ball_slope`, `ball_suby` e `ball_dy` em rebatidas
+válidas com inversão de direção (`reboundIncTbl,Y == 1`).
+
+Antes da Rodada 16B, o primeiro `STA WSYNC` de `OverscanWait` caía na janela
+`(K+304, K+380]` (`K+326..K+360`, até `K+369` no pior caso teórico) com
+`OVERSCAN_LOOP_COUNT = 5`, deixando apenas ~11–20 ciclos de folga antes de
+`K+380`. Adicionar o cálculo da zona do paddle (~50–64 ciclos) empurraria
+`DUEL_all + rebound` e `SCORE_KO + rebound` além de `K+380`, gerando quadros
+de 263 scanlines.
+
+Para manter o Overscan estritamente determinístico em 10 scanlines (`760`
+ciclos) em todas as combinações de rebote/sem-rebote e DUEL/SCORE/KO:
+
+* `ApplyBallRebound` é alinhada a página (`ALIGN 256`) junto com `reboundTbl`,
+  `reboundIncTbl` e `zoneTbl` para que nenhum branch ou leitura de tabela cruze
+  fronteira de página.
+* O caminho sem rebote executa um equalizador fixo de 70 ciclos (loop `LDX #12`)
+  e ambos os caminhos compartilham um padding final de 16 ciclos, mantendo o
+  custo total de `ApplyBallRebound` em `117..127` ciclos (incluindo `RTS`).
+* `OVERSCAN_LOOP_COUNT` foi reduzido de `5` para `4`, deslocando o primeiro
+  `STA WSYNC` do overscan de forma limpa para a janela `(K+380, K+456]`
+  (scanline 6 do overscan). Medido em todos os estados de colisão/rebote/KO
+  (incluindo `SCORE_KO + rebound`), todos os caminhos chegam entre `K+393` e
+  `K+439` (`>= 13` ciclos acima de `K+380` e `>= 17` ciclos abaixo de `K+456`),
+  preservando o quadro em exatamente `262` scanlines (`19912` ciclos).
+* No VBLANK, o passo vertical sensível a `ball_slope` e a reflexão espelhada nas
+  paredes em `UpdateBall` executam antes do `STA WSYNC` inicial de
+  `PositionPlayers`, portanto `vblank_gameplay_work` permanece inalterado em
+  `4566` ciclos (margem `+298` ciclos) e o kernel visível continua intocado em
+  `54 / 76` ciclos (folga `22`).
