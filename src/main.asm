@@ -691,43 +691,61 @@ InitGame:
     RTS
 
 ; =============================================================================
-; UpdatePlayers
+; UpdatePlayers (updated Round 17)
 ;
-; Moves each player up/down by one scanline per frame based on its joystick
-; and clamps the position to the arena. Runs during VBLANK so the visible
-; kernel stays free of gameplay state.
+; Moves each player up/down at a deterministic 1.5 scanlines/frame average by
+; alternating 1 and 2 scanlines on odd/even gameplay frames using bit 0 of
+; ai_timer (0 extra RAM bytes; cadence [1, 2, 1, 2] after ResetRally).
+; P0, P1 (2P), and P1 (1P AI) all use the same per-frame step stored in evRow
+; (BuildEvents VBLANK scratch) and identical clamping to [0, PLAYER_Y_MAX].
+;
+; SWCHA is sampled once into Y (saves 10 cycles vs 4 port reads) and movement
+; is kept inline in UpdatePlayers so 2P dual-movement stays below the pre-
+; PositionPlayers scanline boundary (preserving the Round 16A VBLANK margin).
 ;
 ; SWCHA bits (active low: 0 = pressed):
 ;   P0 (joystick 1, port 0): D4 up, D5 down
 ;   P1 (joystick 2, port 1): D0 up, D1 down
-; Horizontal directions are intentionally ignored this round.
-;
-; Movement is applied only when the player is not already at the relevant
-; boundary, which prevents the position from wrapping below PLAYER_Y_MIN or
-; above PLAYER_Y_MAX.
-;
-; SWCHA is re-read for each direction (4 reads/frame).  The previous joystate
-; scratch byte was removed to save RAM; the port reads are cheap and happen
-; during VBLANK, where cycle count is not display-critical.
+; Horizontal directions are intentionally ignored.
 ; =============================================================================
 UpdatePlayers:
+    ; Advance shared frame phase counter (also drives UpdateAI's 4-frame
+    ; reaction cadence). Odd frames -> step 1, even frames -> step 2.
+    INC ai_timer            ; 5   increment once per gameplay frame (1P & 2P)
+    LDA ai_timer            ; 3
+    EOR #1                  ; 2   bit 0: 0 on odd frames, 1 on even frames
+    LSR                     ; 2   Carry: 0 on odd frames, 1 on even frames
+    LDA #PADDLE_STEP_MIN    ; 2   1
+    ADC #0                  ; 2   1 on odd frames, 2 on even frames ([1,2,1,2])
+    STA evRow               ; 3   shared step for this frame (VBLANK scratch)
+
+    LDA SWCHA               ; 4   sample joysticks once
+    TAY                     ; 2   preserve SWCHA snapshot in Y
+
     ; Player 0 - up
-    LDA SWCHA               ; 4   sample the joysticks
     AND #JOY1_UP            ; 2
     BNE .p0UpDone           ; 2/3
     LDA P0Y                 ; 3
-    BEQ .p0UpDone           ; 2/3  already at the top of the arena
-    DEC P0Y                 ; 5
+    SEC                     ; 2
+    SBC evRow               ; 3   Y - step (Carry=1 iff Y >= step)
+    BCS .p0UpOk             ; 2/3
+    LDA #PLAYER_Y_MIN       ; 2   clamp at 0 (no underflow on step=2)
+.p0UpOk:
+    STA P0Y                 ; 3
 .p0UpDone:
 
     ; Player 0 - down
-    LDA SWCHA               ; 4
+    TYA                     ; 2
     AND #JOY1_DOWN          ; 2
     BNE .p0DownDone         ; 2/3
     LDA P0Y                 ; 3
+    CLC                     ; 2
+    ADC evRow               ; 3   Y + step (max 168 < 255)
     CMP #PLAYER_Y_MAX       ; 2
-    BCS .p0DownDone         ; 2/3  already at the bottom of the arena
-    INC P0Y                 ; 5
+    BCC .p0DownOk           ; 2/3
+    LDA #PLAYER_Y_MAX       ; 2   clamp at 166 (no overflow on step=2)
+.p0DownOk:
+    STA P0Y                 ; 3
 .p0DownDone:
 
     ; Check 1P vs 2P mode (COLOR/BW console switch via swchb_cur)
@@ -737,42 +755,51 @@ UpdatePlayers:
     BEQ .p1AIMode           ; 2/3  bit 3 == 0 -> B/W (1P mode)
 
     ; Player 1 - up (2P mode: Joystick 2)
-    LDA SWCHA               ; 4
+    TYA                     ; 2
     AND #JOY2_UP            ; 2
     BNE .p1UpDone           ; 2/3
     LDA P1Y                 ; 3
-    BEQ .p1UpDone           ; 2/3
-    DEC P1Y                 ; 5
+    SEC                     ; 2
+    SBC evRow               ; 3
+    BCS .p1UpOk             ; 2/3
+    LDA #PLAYER_Y_MIN       ; 2
+.p1UpOk:
+    STA P1Y                 ; 3
 .p1UpDone:
 
     ; Player 1 - down (2P mode: Joystick 2)
-    LDA SWCHA               ; 4
+    TYA                     ; 2
     AND #JOY2_DOWN          ; 2
     BNE .p1DownDone         ; 2/3
     LDA P1Y                 ; 3
+    CLC                     ; 2
+    ADC evRow               ; 3
     CMP #PLAYER_Y_MAX       ; 2
-    BCS .p1DownDone         ; 2/3
-    INC P1Y                 ; 5
+    BCC .p1DownOk           ; 2/3
+    LDA #PLAYER_Y_MAX       ; 2
+.p1DownOk:
+    STA P1Y                 ; 3
 .p1DownDone:
     RTS                     ; 6
 
 .p1AIMode:
-    JSR UpdateAI            ; 6+~40  run single-player AI movement
+    JSR UpdateAI            ; 6+~45  run single-player AI movement
     RTS                     ; 6
 
 ; =============================================================================
-; UpdateAI (Round 14)
+; UpdateAI (Round 14, speed balanced Round 17)
 ;
 ; Single-player (1P / B-W) AI for Player 1.
-; Evaluates ball position vs P1 paddle center every 4 frames (reaction delay).
+; Evaluates ball position vs P1 paddle center every 4 frames (reaction delay;
+; ai_timer is incremented once per gameplay frame at the top of UpdatePlayers).
 ; When ball moves right (towards P1): tracks ball_y.
 ; When ball moves left (away from P1): returns to P1_Y_INIT (centered).
 ; Deadzone of +-2 scanlines prevents jitter around target.
-; Moves at most 1 scanline per frame, respecting PLAYER_Y_MIN and PLAYER_Y_MAX.
+; Moves using the exact same shared 1.5 scanlines/frame step (evRow = 1 or 2)
+; and boundary clamping as human players.
 ; =============================================================================
 UpdateAI:
-    INC ai_timer            ; 5
-    LDA ai_timer            ; 3
+    LDA ai_timer            ; 3   already incremented in UpdatePlayers
     AND #AI_REACTION_MASK   ; 2   %00000011 -> 0 every 4 frames
     BNE .applyMove          ; 2/3
 
@@ -795,7 +822,7 @@ UpdateAI:
     STA tempSwap            ; 3   tempSwap = target
     TXA                     ; 2   A = P1_CENTER
     CMP tempSwap            ; 3
-    BEQ .inDeadzone          ; 2/3
+    BEQ .inDeadzone         ; 2/3
     BCC .targetBelow        ; 2/3
 
     ; Target is above P1_CENTER (P1_CENTER > target)
@@ -838,16 +865,23 @@ UpdateAI:
 
 .doMoveUp:
     LDA P1Y                 ; 3
-    BEQ .moveDone           ; 2/3  clamp at PLAYER_Y_MIN (0)
-    DEC P1Y                 ; 5
-.moveDone:
+    SEC                     ; 2
+    SBC evRow               ; 3   Y - step (Carry=1 iff Y >= step)
+    BCS .aiUpOk             ; 2/3
+    LDA #PLAYER_Y_MIN       ; 2   clamp at 0
+.aiUpOk:
+    STA P1Y                 ; 3
     RTS                     ; 6
 
 .doMoveDown:
     LDA P1Y                 ; 3
+    CLC                     ; 2
+    ADC evRow               ; 3   Y + step
     CMP #PLAYER_Y_MAX       ; 2
-    BCS .moveDone           ; 2/3  clamp at PLAYER_Y_MAX
-    INC P1Y                 ; 5
+    BCC .aiDownOk           ; 2/3
+    LDA #PLAYER_Y_MAX       ; 2   clamp at 166
+.aiDownOk:
+    STA P1Y                 ; 3
     RTS                     ; 6
 
 
@@ -2456,9 +2490,11 @@ score_p0     DS 1            ; SCORE mode: Player 0 score (0..255)
 score_p1     DS 1            ; SCORE mode: Player 1 score (0..255)
 pending_rally_reset DS 1     ; SCORE mode: set on goal/KO, cleared by ResetRally
 
-; Single-player AI state (Round 14). ai_timer counts frames for reaction
-; delay; ai_dir holds the current direction (NONE=0, UP=1, DOWN=2).
-ai_timer     DS 1            ; AI reaction timer (re-evaluates every 4 frames)
+; Single-player AI & paddle frame phase state (Round 14, extended Round 17).
+; ai_timer increments once per gameplay frame in UpdatePlayers (both 1P & 2P):
+; bit 0 drives the shared 1/2 scanline alternating paddle step (1.5 avg), and
+; bits 0..1 drive UpdateAI's 4-frame reaction window.
+ai_timer     DS 1            ; gameplay frame counter (bit0=paddle step, &3=AI)
 ai_dir       DS 1            ; AI current direction (0=none, 1=up, 2=down)
 
 ; Progressive ball speed state (Round 15). ball_hits counts valid paddle

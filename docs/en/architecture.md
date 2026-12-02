@@ -46,6 +46,13 @@ Features:
   bounces use exact mirror reflection at `BALL_Y_MIN` (`0`) and `BALL_Y_MAX`
   (`183`) for both 1- and 2-scanline steps; trajectory resets on `InitGame` and
   `ResetRally`.
+* balanced paddle vertical speed (Round 17): `UpdatePlayers` and `UpdateAI`
+  share a deterministic `1.5` scanlines/frame average by alternating `1` and `2`
+  scanlines on odd/even gameplay frames (`[1, 2, 1, 2]`) driven by bit 0 of
+  `ai_timer` (zero additional RAM; temporary step stored in VBLANK scratch
+  `evRow`). P0, P1 (2P), and P1 (1P AI) share identical speed and safe clamping
+  within `[PLAYER_Y_MIN (0), PLAYER_Y_MAX (166)]` with immediate joystick
+  response and zero drift on release.
 
 There is intentionally no magic system, offensive AI, or HUD yet; the gameplay
 rules are expected to evolve in later rounds without requiring architectural

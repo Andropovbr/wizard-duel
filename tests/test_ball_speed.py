@@ -498,10 +498,15 @@ class TestScoreResetsAndModes(unittest.TestCase):
         h = BallSpeedHarness(mode_1p=False, game_mode=0)
         h.set_ball(hits=12)
         p1_start = h.state()["p1_y"]
+        # Round 17 balanced paddle speed: 2 frames DOWN -> +3, 2 frames UP -> -3
         h.cpu.riot[0] = (~JOY2_DOWN) & 0xFF
         h.run_frame()
-        self.assertEqual(h.state()["p1_y"], p1_start + 1)
+        self.assertGreater(h.state()["p1_y"], p1_start)
+        h.run_frame()
+        self.assertEqual(h.state()["p1_y"], p1_start + 3)
         h.cpu.riot[0] = (~JOY2_UP) & 0xFF
+        h.run_frame()
+        self.assertLess(h.state()["p1_y"], p1_start + 3)
         h.run_frame()
         self.assertEqual(h.state()["p1_y"], p1_start)
 
