@@ -377,3 +377,35 @@ Worst-case `BuildEvents` dropped by ~349–370 cycles (4004 -> 3655 cycles;
 gameplay worst `vblank_work` 4951+ -> 4566 cycles, effective margin +298 cycles),
 and `tools/benchmark.py` now profiles both menu and gameplay paths separately.
 
+### Round 16B: directional rebounds and overscan re-anchoring
+
+Round 16B extends `ApplyBallRebound` (Overscan) to compute the clamped vertical
+paddle contact zone `u = clamp((ball_y + 1) - paddle_y, 0, 18)` via `zoneTbl`
+and update `ball_slope`, `ball_suby`, and `ball_dy` on valid direction-reversing
+rebounds (`reboundIncTbl,Y == 1`).
+
+Prior to Round 16B, `OverscanWait`'s first `STA WSYNC` landed inside the
+`(K+304, K+380]` window (`K+326..K+360`, up to `K+369` worst theoretical) with
+`OVERSCAN_LOOP_COUNT = 5`, leaving only ~11–20 cycles of headroom below `K+380`.
+Adding paddle-zone math (~50–64 cycles) would push `DUEL_all + rebound` and
+`SCORE_KO + rebound` across `K+380` into a 263-scanline frame.
+
+To keep Overscan strictly deterministic at 10 scanlines (`760` cycles) across
+all rebound/no-rebound and DUEL/SCORE/KO combinations:
+
+* `ApplyBallRebound` is page-aligned (`ALIGN 256`) together with `reboundTbl`,
+  `reboundIncTbl`, and `zoneTbl` so no branch or table lookup crosses a page
+  boundary.
+* The non-rebound path runs a fixed 70-cycle equalizer (`LDX #12` loop) and
+  both paths share a 16-cycle tail pad, keeping total `ApplyBallRebound`
+  execution within `117..127` cycles (including `RTS`).
+* `OVERSCAN_LOOP_COUNT` dropped from `5` to `4`, shifting the first overscan
+  `STA WSYNC` cleanly into the `(K+380, K+456]` window (overscan scanline 6).
+  Measured across all collision/rebound/KO states (including `SCORE_KO + rebound`),
+  every path lands between `K+393` and `K+439` (`>= 13` cycles above `K+380`
+  and `>= 17` cycles below `K+456`), holding total frame length at exactly
+  `262` scanlines (`19912` cycles).
+* In VBLANK, `UpdateBall`'s slope-aware vertical step and mirror wall reflection
+  run before `PositionPlayers`'s initial `STA WSYNC`, so `vblank_gameplay_work`
+  remains unchanged at `4566` cycles (`+298` cycles margin) and the visible
+  kernel remains untouched at `54 / 76` cycles (slack `22`).

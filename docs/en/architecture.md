@@ -35,13 +35,24 @@ Features:
   (`ball_subx`) in `UpdateBall` across five tiers from 1.00 to 2.00 px/frame
   using 1/2 px/frame steps clamped to `[BALL_X_MIN, BALL_X_MAX]`; speed resets
   on `InitGame` and `ResetRally` (goal or KO in SCORE).
+* directional ball rebounds (Round 16B): valid paddle contacts compute vertical
+  offset `u = clamp((ball_y + 1) - paddle_y, 0, 18)` in `ApplyBallRebound`
+  (Overscan) and select one of three deterministic trajectories via `zoneTbl`
+  (`ball_slope`, `ball_suby`, `ball_dy`): top (`0..5`) sends the ball diagonally
+  up (`SLOPE_DIAG`, 1.00:1 coupled to horizontal speed), center (`6..12`) sends
+  it quasi-horizontally (`SLOPE_FLAT`, 0.25:1 via `ball_suby` +
+  `ballFracFlatTbl`, preserving the incoming vertical sign), and bottom
+  (`13..18`) sends it diagonally down (`SLOPE_DIAG`). Top and bottom wall
+  bounces use exact mirror reflection at `BALL_Y_MIN` (`0`) and `BALL_Y_MAX`
+  (`183`) for both 1- and 2-scanline steps; trajectory resets on `InitGame` and
+  `ResetRally`.
 
 There is intentionally no magic system, offensive AI, or HUD yet; the gameplay
 rules are expected to evolve in later rounds without requiring architectural
 changes. The ball does not interact with the missiles. Ball x player contact is
-detected via the TIA latches (Round 6) and the ball is steered horizontally on
-contact (Round 7): P0 sends it right, P1 sends it left, vertical motion
-unchanged; the rebound is a fixed-cost, branchless pass in overscan. A dead
+detected via the TIA latches (Round 6) and steered in Overscan by
+`ApplyBallRebound` (Round 7 horizontal rebound, extended in Round 16B with
+paddle-zone vertical trajectory selection and cycle-equalized timing). A dead
 player keeps occupying the arena but is not rendered and cannot fire; there is
 no victory/game-over transition yet.
 

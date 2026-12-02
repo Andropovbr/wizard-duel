@@ -651,6 +651,8 @@ ResetRally:
     STA ai_dir
     STA ball_hits
     STA ball_subx
+    STA ball_slope
+    STA ball_suby
     RTS
 
 ; =============================================================================
@@ -921,20 +923,6 @@ UpdateBall:
     JMP .done               ; 3   skip movement
 
 .verticalBounce:
-    ; ---- Vertical bounce (both modes, unchanged) ----
-    LDA ball_y              ; 3
-    CMP #BALL_Y_MAX         ; 2   at the bottom edge?
-    BNE .noBottom           ; 2/3
-    LDA #DIR_UP             ; 2
-    STA ball_dy             ; 3   reverse vertical direction
-.noBottom:
-    LDA ball_y              ; 3
-    CMP #BALL_Y_MIN         ; 2   at the top edge?
-    BNE .noTop              ; 2/3
-    LDA #DIR_DOWN           ; 2
-    STA ball_dy             ; 3
-.noTop:
-
     ; ---- Compute extra horizontal pixel (Carry=0 -> 1 px, Carry=1 -> 2 px) ----
     ; Round 15: ball_hits indexes ballFracTbl (0..12). Values < $FF clear
     ; Carry on CMP #$FF and add to ball_subx (Carry=1 on overflow).
@@ -944,13 +932,19 @@ UpdateBall:
     BCC .hitsInRange        ; 2/3
     LDA #BALL_HITS_MAX      ; 2   defensive cap
 .hitsInRange:
-    TAY                     ; 2   Y = clamped ball_hits (0..12)
+    TAY                     ; 2   Y = clamped ball_hits (0..12), kept for vertical
     LDA ballFracTbl,Y       ; 4   $00, $40, $80, $C0, or $FF
     CMP #$FF                ; 2   level 4 sentinel? (clears Carry if < $FF)
     BCS .stepReady          ; 2/3 Carry=1 -> 2 px/frame
     ADC ball_subx           ; 3   accumulate subpixel (Carry = 0 or 1)
     STA ball_subx           ; 3
 .stepReady:
+    ; Round 16B: preserve Carry (extra step 0/1) in X for SLOPE_DIAG coupling.
+    ; LDX, INX, LDA and BMI all preserve Carry for the horizontal move below.
+    LDX #0                  ; 2
+    BCC .xStepSaved         ; 2/3
+    INX                     ; 2   X = 1 when horizontal step is 2 px
+.xStepSaved:
 
     ; ---- Move horizontally by 1 or 2 px (Carry = 0/1), clamping to arena ----
     ; Note: LDA and BMI preserve Carry.
@@ -977,10 +971,59 @@ UpdateBall:
 .storeX:
     STA ball_x              ; 3
 
-    ; ---- Move vertically by 1 scanline (unchanged) ----
-    LDA ball_y              ; 3
+    ; ---- Vertical movement (Round 16B: SLOPE_DIAG / SLOPE_FLAT + mirror) ----
+    ; Y holds clamped ball_hits (0..12); X holds extra step (0 or 1).
+    ; SLOPE_DIAG (0): step_y = 1 + X (1..2 scanlines/frame, ~1.00:1 with vx).
+    ; SLOPE_FLAT (1): accumulate ballFracFlatTbl[Y] (~0.25 * vx) in ball_suby;
+    ;                 Carry=0 -> 0 scanlines, Carry=1 -> 1 scanline (X = 0).
+    LDA ball_slope          ; 3
+    BEQ .moveVertical       ; 2/3 SLOPE_DIAG -> use X (0 or 1) directly
+    LDA ballFracFlatTbl,Y   ; 4   $40, $50, $60, $70, or $80 (0.25 * vx)
     CLC                     ; 2
-    ADC ball_dy             ; 3
+    ADC ball_suby           ; 3
+    STA ball_suby           ; 3
+    BCC .done               ; 2/3 Carry=0 -> 0 scanlines this frame
+    LDX #0                  ; 2   Carry=1 -> 1 scanline (step = 1 + 0)
+.moveVertical:
+    LDA ball_dy             ; 3
+    BMI .moveBallUp         ; 2/3 DIR_UP ($FF)
+    ; Moving DOWN by (1 + X), reflecting excess off BALL_Y_MAX (183):
+    CPX #1                  ; 2   Carry = X (0 -> +1, 1 -> +2)
+    LDA ball_y              ; 3
+    ADC #1                  ; 2   y_new = ball_y + (1 + X) <= 185
+    CMP #(BALL_Y_MAX + 1)   ; 2   y_new > 183?
+    BCC .storeY             ; 2/3 <= 183 -> store directly
+    ; Reflect excess: y_ref = BALL_Y_MAX - (y_new - BALL_Y_MAX). Carry=1 here.
+    SBC #BALL_Y_MAX         ; 2   A = excess (1 or 2)
+    EOR #$FF                ; 2   A = -(excess + 1)
+    CLC                     ; 2
+    ADC #(BALL_Y_MAX + 1)   ; 2   A = BALL_Y_MAX - excess (182 or 181)
+    STA ball_y              ; 3
+    LDA #DIR_UP             ; 2
+    STA ball_dy             ; 3
+    RTS                     ; 6
+.moveBallUp:
+    ; Moving UP by (1 + X), reflecting excess off BALL_Y_MIN (0):
+    LDA ball_y              ; 3
+    CPX #1                  ; 2   Carry = 1 iff X == 1 (step = 2)
+    BCS .up2                ; 2/3
+    SEC                     ; 2
+    SBC #1                  ; 2   ball_y - 1 (Carry=1 iff >= 0)
+    BCS .storeY             ; 2/3
+    JMP .reflectTop         ; 3   A = $FF (-1)
+.up2:
+    SBC #2                  ; 2   Carry=1 already -> ball_y - 2
+    BCS .storeY             ; 2/3
+.reflectTop:
+    ; Reflect excess: y_ref = -A ($FF -> 1, $FE -> 2)
+    EOR #$FF                ; 2   $FF -> 0, $FE -> 1
+    CLC                     ; 2
+    ADC #1                  ; 2   0 -> 1, 1 -> 2
+    STA ball_y              ; 3
+    LDA #DIR_DOWN           ; 2
+    STA ball_dy             ; 3
+    RTS                     ; 6
+.storeY:
     STA ball_y              ; 3
 .done:
     RTS                     ; 6
@@ -994,6 +1037,15 @@ ballFracTbl:
     DC.B $80, $80, $80      ; 6..8 hits  -> level 2: 1.50 px/frame ([1,2,1,2])
     DC.B $C0, $C0, $C0      ; 9..11 hits -> level 3: 1.75 px/frame ([1,2,2,2])
     DC.B $FF                ; 12+ hits   -> level 4: 2.00 px/frame ([2,2,2,2])
+
+; Quasi-horizontal vertical speed lookup table (Round 16B):
+; Maps ball_hits (0..12) to per-frame vertical subpixel increment (~0.25 * vx).
+ballFracFlatTbl:
+    DC.B $40, $40, $40      ; 0..2 hits  -> 0.2500 scanlines/frame (0.25 * 1.00)
+    DC.B $50, $50, $50      ; 3..5 hits  -> 0.3125 scanlines/frame (0.25 * 1.25)
+    DC.B $60, $60, $60      ; 6..8 hits  -> 0.3750 scanlines/frame (0.25 * 1.50)
+    DC.B $70, $70, $70      ; 9..11 hits -> 0.4375 scanlines/frame (0.25 * 1.75)
+    DC.B $80                ; 12+ hits   -> 0.5000 scanlines/frame (0.25 * 2.00)
 
 
 
@@ -1339,7 +1391,13 @@ newActiveTbl:
 ; The table is 16-byte aligned so the indexed LDA can never cross a page and
 ; the 4-cycle cost is guaranteed.
 ; =============================================================================
+    ALIGN 256
 ApplyBallRebound:
+    ; Fixed-cost horizontal steer + Round 16B directional paddle-zone trajectory.
+    ; Page-aligned so no internal branch or table lookup crosses a page boundary.
+    ; All paths (rebound and non-rebound) execute in 117..127 cycles (+6 JSR),
+    ; keeping the first overscan WSYNC cleanly inside (K+380, K+456] with
+    ; OVERSCAN_LOOP_COUNT = 4 (10 overscan scanlines = 262 total).
     LDA ball_dx             ; 3   current step (+1 right, $FF left)
     ASL                     ; 2   carry = bit 7 (0 = right, 1 = left)
     LDA #0                  ; 2
@@ -1351,28 +1409,86 @@ ApplyBallRebound:
     TAY                     ; 2   Y = index
     LDA reboundTbl,Y        ; 4   new ball_dx
     STA ball_dx             ; 3
-    ; Round 15: count valid paddle rebounds (only when contact reversed
-    ; horizontal direction, ignoring persistent consecutive-frame contacts
-    ; and wrong-side hits).  Clamped to BALL_HITS_MAX (12) in 16..18 cycles
-    ; (total body 43..45 cycles; overscan WSYNC lands on K+320..K+369 inside
-    ; (K+304, K+380] with >= 11 cycles margin on both sides).
+    ; Fixed 16-cycle alignment pad so even DUEL_none lands >= K+390 (> K+380).
+    LDX #3                  ; 2
+.reboundPad:
+    DEX                     ; 2
+    BNE .reboundPad         ; 2/3  2*5 + 4 = 14 (+2 LDX = 16 cycles)
+    ; Valid direction-reversing rebound? (reboundIncTbl,Y == 1)
+    ; Persistent multi-frame overlaps and wrong-side hits yield 0 and do not
+    ; alter ball_hits, ball_dy, ball_slope, or ball_suby.
     LDA reboundIncTbl,Y     ; 4   0 or 1
+    BEQ .noReboundDelay     ; 2/3
+    ; Increment ball_hits (clamped to BALL_HITS_MAX)
+    LDX ball_hits           ; 3
+    CPX #BALL_HITS_MAX      ; 2
+    BCS .hitsCapped         ; 2/3
+    INC ball_hits           ; 5
+.hitsCapped:
+    ; Select contacted paddle Y symmetrically:
+    ;   Y >= 4 (old dx left, CONTACT_P0) -> P0Y
+    ;   Y <  4 (old dx right, CONTACT_P1/both) -> P1Y
+    TYA                     ; 2
+    CMP #4                  ; 2
+    BCS .hitP0              ; 2/3
+    LDA P1Y                 ; 3
+    JMP .gotPaddleY         ; 3
+.hitP0:
+    LDA P0Y                 ; 3
+.gotPaddleY:
+    ; Compute unsigned u = clamp((ball_y + 1) - paddle_y, 0, ZONE_U_MAX)
+    ; Carry=0 after SBC means (ball_y + 1) < paddle_y -> clamp to 0 (prevents
+    ; 8-bit signed overflow across the 185-scanline arena).
+    STA tempCount           ; 3   tempCount = paddle_y
+    LDA ball_y              ; 3
     CLC                     ; 2
-    ADC ball_hits           ; 3   ball_hits + (0 or 1)
-    CMP #BALL_HITS_MAX      ; 2
-    BCC .hitsOk             ; 2/3 < 12 -> keep
-    LDA #BALL_HITS_MAX      ; 2   clamp to 12
-.hitsOk:
-    STA ball_hits           ; 3
+    ADC #1                  ; 2   A = ball_y + 1 (1..184)
+    SEC                     ; 2
+    SBC tempCount           ; 3   unsigned diff; Carry=0 iff underflow
+    BCS .uNonNeg            ; 2/3
+    LDA #0                  ; 2   clamp < 0 -> 0
+.uNonNeg:
+    CMP #(ZONE_U_MAX + 1)   ; 2   > 18?
+    BCC .uInRange           ; 2/3
+    LDA #ZONE_U_MAX         ; 2   clamp > 18 -> 18
+.uInRange:
+    TAX                     ; 2   X = u in 0..18
+    LDA #0                  ; 2
+    STA ball_suby           ; 3   deterministic phase reset on valid rebound
+    LDA zoneTbl,X           ; 4   $FF (UP/DIAG), $00 (FLAT/keep dy), $01 (DOWN/DIAG)
+    BEQ .setFlat            ; 2/3
+    STA ball_dy             ; 3   DIR_UP or DIR_DOWN
+    LDA #SLOPE_DIAG         ; 2
+    STA ball_slope          ; 3
+    RTS                     ; 6
+.setFlat:
+    LDA #SLOPE_FLAT         ; 2   preserve incoming ball_dy sign
+    STA ball_slope          ; 3
+    RTS                     ; 6
+.noReboundDelay:
+    ; Equalize non-rebound path (70 cycles from BEQ taken through RTS) to
+    ; match the rebound path (70..80 cycles) for deterministic overscan anchor.
+    LDX #12                 ; 2
+.noRebLoop:
+    DEX                     ; 2
+    BNE .noRebLoop          ; 2/3  11*5 + 4 = 59 (+2 LDX + 3 BEQ + 6 RTS = 70)
     RTS                     ; 6
 
-    ALIGN 16
 reboundTbl:
     DC.B DIR_RIGHT, DIR_RIGHT, DIR_LEFT, DIR_LEFT   ; old dx right (slot 0)
     DC.B DIR_LEFT,  DIR_RIGHT, DIR_LEFT, DIR_LEFT   ; old dx left  (slot 1)
 reboundIncTbl:
     DC.B 0, 0, 1, 1         ; old dx right: P1/both reversed dx -> +1
     DC.B 0, 1, 0, 0         ; old dx left:  P0 reversed dx      -> +1
+
+; Directional paddle-zone lookup table (Round 16B, 19 entries for u = 0..18):
+;   u =  0..5  (6 rows) -> DIR_UP ($FF)   + SLOPE_DIAG
+;   u =  6..12 (7 rows) -> 0 (keep dy)    + SLOPE_FLAT
+;   u = 13..18 (6 rows) -> DIR_DOWN ($01) + SLOPE_DIAG
+zoneTbl:
+    DC.B DIR_UP,   DIR_UP,   DIR_UP,   DIR_UP,   DIR_UP,   DIR_UP
+    DC.B 0,        0,        0,        0,        0,        0,        0
+    DC.B DIR_DOWN, DIR_DOWN, DIR_DOWN, DIR_DOWN, DIR_DOWN, DIR_DOWN
 
 ; =============================================================================
 ; ProcessHitEffects (Round 5)
@@ -2350,6 +2466,12 @@ ai_dir       DS 1            ; AI current direction (0=none, 1=up, 2=down)
 ; 1/256-pixel horizontal increments per frame (Carry selects 1 vs 2 px).
 ball_hits    DS 1            ; accumulated valid paddle rebounds (0..12)
 ball_subx    DS 1            ; horizontal subpixel accumulator (0..255)
+
+; Directional ball rebound state (Round 16B). ball_slope selects SLOPE_DIAG
+; (0, ~1.00:1) vs SLOPE_FLAT (1, ~0.25:1); ball_suby accumulates vertical
+; 1/256-scanline increments for SLOPE_FLAT.
+ball_slope   DS 1            ; vertical trajectory slope (0=DIAG, 1=FLAT)
+ball_suby    DS 1            ; vertical subpixel accumulator (0..255)
 
 
 ; Event table: 5-byte dummy at offset 0 (all-zero regs so the kernel's

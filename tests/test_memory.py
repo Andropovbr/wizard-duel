@@ -51,9 +51,10 @@ class TestRamLimit(unittest.TestCase):
         # score_p0/score_p1/pending_rally_reset (3) +
         # ai_timer/ai_dir (2) +
         # ball_hits/ball_subx (2) +
+        # ball_slope/ball_suby (2) +
         # event table (60: dummy + 10 entries + marker) + builder temps (4) +
-        # nullDelta (1) = 95 bytes ($80-$DE).
-        self.assertEqual(self.used, 95)
+        # nullDelta (1) = 97 bytes ($80-$E0).
+        self.assertEqual(self.used, 97)
 
 
 if __name__ == "__main__":

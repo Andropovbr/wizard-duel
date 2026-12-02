@@ -147,6 +147,12 @@ class Mini6502:
             elif op == 0x29:  # AND #imm
                 self.a = self._set_nz(self.a & self.read(pc + 1))
                 pc += 2
+            elif op == 0x49:  # EOR #imm
+                self.a = self._set_nz(self.a ^ self.read(pc + 1))
+                pc += 2
+            elif op == 0xE8:  # INX
+                self.x = self._set_nz((self.x + 1) & 0xFF)
+                pc += 1
             elif op == 0x65:  # ADC zp
                 self.adc(self.read(self.read(pc + 1)))
                 pc += 2
@@ -379,7 +385,8 @@ class TestBallRamBudget(unittest.TestCase):
         # SCORE mode adds score_p0, score_p1, pending_rally_reset (3) = 91 bytes.
         # Round 14 adds ai_timer, ai_dir (2 bytes) = 93 bytes.
         # Round 15 adds ball_hits, ball_subx (2 bytes) = 95 bytes.
-        self.assertEqual(self.used, 95)
+        # Round 16B adds ball_slope, ball_suby (2 bytes) = 97 bytes.
+        self.assertEqual(self.used, 97)
 
 
 class TestEventKernel(unittest.TestCase):

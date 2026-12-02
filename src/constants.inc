@@ -148,6 +148,15 @@ TIM64T  = $0296  ; write timer value, countdown clock = 64 cycles
 ; 10 lines on every path.  The landing stays in (K+304, K+380] with wide
 ; margins: the write spans only ~18 cycles (K+308..K+326, worst real-6502
 ; path ~K+330) inside a 76-cycle window.
+; Round 16B: ApplyBallRebound now computes the paddle contact zone
+; u = clamp((ball_y + 1) - paddle_y, 0, 18) and updates ball_slope/ball_dy on
+; valid direction-reversing rebounds, equalized across non-rebound paths.
+; The added ~64..74 cycles push the first overscan WSYNC write out of
+; (K+304, K+380] (where SCORE_KO + rebound would exceed K+380 and slip to 263
+; scanlines) and cleanly into (K+380, K+456].  OVERSCAN_LOOP_COUNT drops from
+; 5 to 4: the first WSYNC snaps to K+456, four countdown WSYNCs reach K+684,
+; and the next frame's first VSYNC WSYNC lands on K+760, keeping the overscan
+; at exactly 10 lines on every path.
 ; ---------------------------------------------------------------------------
 FRAME_SCANLINES      = 262
 VSYNC_SCANLINES      = 3
@@ -156,7 +165,7 @@ KERNEL_SCANLINES     = 185
 OVERSCAN_SCANLINES   = 10
 
 VBLANK_TIMER_VALUE   = 77
-OVERSCAN_LOOP_COUNT  = 5
+OVERSCAN_LOOP_COUNT  = 4
 
 ; ---------------------------------------------------------------------------
 ; Player constants
@@ -551,5 +560,19 @@ AI_DIR_DOWN             = 2
 ;   9..11 hits -> +$C0/frame -> 1.75 px/frame ([1, 2, 2, 2])
 ;   12+   hits -> $FF sentinel (Carry=1) -> 2.00 px/frame ([2, 2, 2, 2])
 BALL_HITS_MAX           = 12          ; rebound cap (level 4 max speed)
+
+; ---------------------------------------------------------------------------
+; Directional ball rebound constants (Round 16B)
+; ---------------------------------------------------------------------------
+; Three paddle-zone trajectories computed from u = clamp((ball_y+1)-paddle_y, 0, 18):
+;   0..5   -> top zone:    DIR_UP   + SLOPE_DIAG (~1.00:1 vertical/horizontal)
+;   6..12  -> center zone: keep dy  + SLOPE_FLAT (~0.25:1 vertical/horizontal)
+;   13..18 -> bottom zone: DIR_DOWN + SLOPE_DIAG (~1.00:1 vertical/horizontal)
+SLOPE_DIAG              = 0           ; ~1.00 * vx (1..2 scanlines/frame)
+SLOPE_FLAT              = 1           ; ~0.25 * vx (0..1 scanline/frame)
+ZONE_U_MAX              = 18          ; max clamped relative offset (0..18)
+ZONE_TOP_MAX            = 5           ; 0..5   = top diagonal up
+ZONE_CENTER_MAX         = 12          ; 6..12  = center quasi-horizontal
+
 
 

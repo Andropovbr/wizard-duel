@@ -35,7 +35,8 @@ class TestSymbols(unittest.TestCase):
                       "game_state", "game_mode", "select_prev", "reset_prev",
                       "swchb_cur", "reset_held", "ai_timer", "ai_dir",
                       "ball_hits", "ball_subx", "ballFracTbl",
-                      "reboundIncTbl"):
+                      "reboundIncTbl", "ball_slope", "ball_suby",
+                      "ballFracFlatTbl", "zoneTbl"):
             self.assertIn(name, self.sym, f"missing symbol {name}")
 
     def test_reset_at_rom_origin(self):
@@ -49,7 +50,7 @@ class TestSymbols(unittest.TestCase):
                      "evTbl", "evRow", "tempCount", "tblLen", "nullDelta",
                      "game_state", "game_mode", "select_prev", "reset_prev",
                      "swchb_cur", "reset_held", "ai_timer", "ai_dir",
-                     "ball_hits", "ball_subx"):
+                     "ball_hits", "ball_subx", "ball_slope", "ball_suby"):
             self.assertGreaterEqual(self.sym[name], 0x80)
             self.assertLessEqual(self.sym[name], 0xFF)
 

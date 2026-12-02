@@ -36,14 +36,24 @@ Funcionalidades:
   (`ball_subx`) em `UpdateBall` por cinco faixas de 1,00 a 2,00 px/frame usando
   passos de 1 ou 2 px/frame com clamping em `[BALL_X_MIN, BALL_X_MAX]`; a
   velocidade é restaurada em `InitGame` e `ResetRally` (gol ou KO no SCORE).
+* rebatidas direcionais da bola (Rodada 16B): contatos válidos no paddle
+  calculam o deslocamento vertical `u = clamp((ball_y + 1) - paddle_y, 0, 18)`
+  em `ApplyBallRebound` (Overscan) e selecionam uma de três trajetórias
+  determinísticas via `zoneTbl` (`ball_slope`, `ball_suby`, `ball_dy`): topo
+  (`0..5`) envia a bola em diagonal para cima (`SLOPE_DIAG`, 1,00:1 acoplada à
+  velocidade horizontal), centro (`6..12`) envia em trajetória quase horizontal
+  (`SLOPE_FLAT`, 0,25:1 via `ball_suby` + `ballFracFlatTbl`, preservando o sinal
+  vertical de entrada) e base (`13..18`) envia em diagonal para baixo
+  (`SLOPE_DIAG`). Os quiques nas paredes superior e inferior usam reflexão
+  espelhada exata em `BALL_Y_MIN` (`0`) e `BALL_Y_MAX` (`183`) para passos de
+  1 e 2 scanlines; a trajetória é restaurada em `InitGame` e `ResetRally`.
 
 Intencionalmente ainda não há sistema de magia, IA ofensiva ou HUD; as regras
 de jogo devem evoluir nas próximas rodadas sem exigir mudanças arquiteturais.
 A bola não interage com os mísseis. O contato bola x jogador é detectado pelos
-latches do TIA (Rodada 6) e a bola é conduzida horizontalmente no contato
-(Rodada 7): o P0 a envia para a direita, o P1 para a esquerda, com o movimento
-vertical inalterado; o rebote é uma passagem de custo fixo e sem branches no
-overscan. Um jogador morto
+latches do TIA (Rodada 6) e conduzido no Overscan por `ApplyBallRebound`
+(rebote horizontal da Rodada 7, estendido na Rodada 16B com seleção de
+trajetória vertical por zona do paddle e equalização de ciclos). Um jogador morto
 continua ocupando a arena, mas não é renderizado e não pode disparar; ainda
 não há transição de vitória/fim de jogo.
 
