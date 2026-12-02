@@ -36,7 +36,7 @@ class TestSymbols(unittest.TestCase):
                       "swchb_cur", "reset_held", "ai_timer", "ai_dir",
                       "ball_hits", "ball_subx", "ballFracTbl",
                       "reboundIncTbl", "ball_slope", "ball_suby",
-                      "ballFracFlatTbl", "zoneTbl"):
+                      "ballFracFlatTbl", "zoneTbl", "PredictBallY"):
             self.assertIn(name, self.sym, f"missing symbol {name}")
 
     def test_reset_at_rom_origin(self):

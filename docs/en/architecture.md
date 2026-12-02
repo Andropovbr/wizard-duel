@@ -53,6 +53,15 @@ Features:
   `evRow`). P0, P1 (2P), and P1 (1P AI) share identical speed and safe clamping
   within `[PLAYER_Y_MIN (0), PLAYER_Y_MAX (166)]` with immediate joystick
   response and zero drift on release.
+* AI geometric interception prediction (Round 18B): when the ball approaches P1
+  (`ball_dx == DIR_RIGHT`), `UpdateAI` calls `PredictBallY` (placed in the
+  `$F583..$F5FF` `ALIGN 256` slack, +0 B ROM, +0 B RAM). While `ball_x <
+  AI_PREDICT_X_MIN` (`72`), P1 tracks `ball_y` reactively; once `ball_x >= 72`,
+  P1 predicts the exact interception row at `AI_P1_INTERCEPT_X` (`138`) using
+  `dy = dx` (`SLOPE_DIAG`) or `dy = dx >> 2` (`SLOPE_FLAT`) with exact single-
+  bounce mirror reflection off `BALL_Y_MIN` (`0`) and `BALL_Y_MAX` (`183`). The
+  4-frame reaction cadence, `1.5` sl/f cap, `AI_DEADZONE`, return-to-center on
+  `DIR_LEFT`, and fire suppression remain unchanged.
 
 There is intentionally no magic system, offensive AI, or HUD yet; the gameplay
 rules are expected to evolve in later rounds without requiring architectural

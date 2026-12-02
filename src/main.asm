@@ -787,12 +787,14 @@ UpdatePlayers:
     RTS                     ; 6
 
 ; =============================================================================
-; UpdateAI (Round 14, speed balanced Round 17)
+; UpdateAI (Round 14, speed balanced Round 17, prediction Round 18B)
 ;
 ; Single-player (1P / B-W) AI for Player 1.
-; Evaluates ball position vs P1 paddle center every 4 frames (reaction delay;
+; Evaluates target vs P1 paddle center every 4 frames (reaction delay;
 ; ai_timer is incremented once per gameplay frame at the top of UpdatePlayers).
-; When ball moves right (towards P1): tracks ball_y.
+; When ball moves right (towards P1): delegates target computation to
+; PredictBallY (reactive ball_y while ball_x < AI_PREDICT_X_MIN, geometric
+; interception with single wall reflection once ball_x >= AI_PREDICT_X_MIN).
 ; When ball moves left (away from P1): returns to P1_Y_INIT (centered).
 ; Deadzone of +-2 scanlines prevents jitter around target.
 ; Moves using the exact same shared 1.5 scanlines/frame step (evRow = 1 or 2)
@@ -817,7 +819,7 @@ UpdateAI:
     LDA #(P1_Y_INIT + AI_PADDLE_CENTER_OFFSET) ; 2  return to arena center
     JMP .gotTarget          ; 3
 .targetBall:
-    LDA ball_y              ; 3
+    JSR PredictBallY        ; 6 + 13..44  reactive (<72) or geometric (>=72)
 .gotTarget:
     STA tempSwap            ; 3   tempSwap = target
     TXA                     ; 2   A = P1_CENTER
@@ -1523,6 +1525,83 @@ zoneTbl:
     DC.B DIR_UP,   DIR_UP,   DIR_UP,   DIR_UP,   DIR_UP,   DIR_UP
     DC.B 0,        0,        0,        0,        0,        0,        0
     DC.B DIR_DOWN, DIR_DOWN, DIR_DOWN, DIR_DOWN, DIR_DOWN, DIR_DOWN
+
+; =============================================================================
+; PredictBallY (Round 18B)
+;
+; Distance-gated geometric interception predictor for 1P AI (P1).
+; Resides in the ALIGN 256 slack after zoneTbl ($F583..$F5FF, single page,
+; zero page-crossing branches, +0 bytes total ROM, +0 bytes RAM).
+;
+; Input:  ball_x (0..159), ball_y (0..183), ball_dy ($FF/1), ball_slope (0/1).
+;         Called from UpdateAI only when ball_dx == DIR_RIGHT.
+; Output: A = predicted vertical target row (0..183) at AI_P1_INTERCEPT_X (138).
+; Preserves: X (P1_CENTER), evRow (paddle step). Clobbers: A, Y, tempSwap.
+;
+; Behavior:
+;   - ball_x < AI_PREDICT_X_MIN (72): returns current ball_y (reactive).
+;   - ball_x >= 72: computes dx = max(0, AI_P1_INTERCEPT_X - ball_x):
+;       * SLOPE_DIAG (0): dy = dx        (exact 1.00:1 across all speed tiers)
+;       * SLOPE_FLAT (1): dy = dx >> 2   (exact 0.25:1 across all speed tiers)
+;     Projects vertically along ball_dy with exact single-bounce mirror
+;     reflection off BALL_Y_MIN (0) or BALL_Y_MAX (183):
+;       * Downward bounce (true sum S in 184..321, A = S mod 256):
+;         (A EOR #$FF) + 111 == (255 - A) + 111 == (366 - S) mod 256.
+;       * Upward bounce (ball_y < dy, Carry=0, A = (ball_y - dy) mod 256):
+;         (A EOR #$FF) + 1 == dy - ball_y.
+;
+; Cycle cost (including RTS, excluding JSR 6):
+;   Reactive (ball_x < 72):            17 cycles
+;   Predictive SLOPE_DIAG:             49..57 cycles
+;   Predictive SLOPE_FLAT:             52..60 cycles (worst: flat bot-bounce)
+; =============================================================================
+PredictBallY:
+    LDA ball_x              ; 3
+    CMP #AI_PREDICT_X_MIN   ; 2   ball still in P0 half (< 72)?
+    BCC .predReactive       ; 2/3 yes -> track current ball_y reactively
+    LDA #AI_P1_INTERCEPT_X  ; 2   138 (P1 leftmost lit pixel)
+    SEC                     ; 2
+    SBC ball_x              ; 3   A = 138 - ball_x (Carry=0 if ball_x > 138)
+    BCS .predDxOk           ; 2/3
+    LDA #0                  ; 2   already at/past P1 -> dy = 0 (track ball_y)
+.predDxOk:
+    LDY ball_slope          ; 3   0 = SLOPE_DIAG, 1 = SLOPE_FLAT
+    BEQ .predDyReady        ; 2/3 SLOPE_DIAG -> dy = dx (1.00:1)
+    LSR                     ; 2   dx / 2
+    LSR                     ; 2   dx / 4 (0.25:1)
+.predDyReady:
+    STA tempSwap            ; 3   tempSwap = dy (0..66)
+    LDA ball_dy             ; 3
+    BMI .predUp             ; 2/3 DIR_UP ($FF)
+    ; Moving DOWN: S = ball_y + dy (max 183 + 66 = 249, or 321 if threshold=0)
+    LDA ball_y              ; 3
+    CLC                     ; 2
+    ADC tempSwap            ; 3   A = S mod 256; Carry=1 iff S >= 256
+    BCS .predBounceBot      ; 2/3 S >= 256 -> definitely > BALL_Y_MAX (183)
+    CMP #(BALL_Y_MAX + 1)   ; 2   S <= 183?
+    BCC .predDone           ; 2/3 no bounce -> A is exact intercept row
+.predBounceBot:
+    ; Exact mod-256 mirror reflection for both S in 184..255 and S in 256..321:
+    ;   (255 - (S mod 256)) + 111 = (366 - S) mod 256 = 2*BALL_Y_MAX - S
+    EOR #$FF                ; 2
+    CLC                     ; 2
+    ADC #((2 * BALL_Y_MAX) - 255) ; 2   366 - 255 = 111
+.predDone:
+    RTS                     ; 6
+.predUp:
+    ; Moving UP: ball_y - dy
+    LDA ball_y              ; 3
+    SEC                     ; 2
+    SBC tempSwap            ; 3   Carry=1 iff ball_y >= dy (no bounce)
+    BCS .predDone           ; 2/3
+    ; Bounced off BALL_Y_MIN (0): result = dy - ball_y = -A = (A EOR #$FF) + 1
+    EOR #$FF                ; 2
+    CLC                     ; 2
+    ADC #1                  ; 2
+    RTS                     ; 6
+.predReactive:
+    LDA ball_y              ; 3
+    RTS                     ; 6
 
 ; =============================================================================
 ; ProcessHitEffects (Round 5)

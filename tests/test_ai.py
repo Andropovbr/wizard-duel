@@ -233,7 +233,8 @@ class TestAIMovement(unittest.TestCase):
         """AI clamps at PLAYER_Y_MIN (0) and does not underflow."""
         self.h.cpu.ram[self.h._ram("P1Y")] = 2
         for _ in range(20):
-            self.h.set_ball(100, 0, DIR_RIGHT, 0)
+            # Ball arriving at y=0 at P1 intercept plane (x=138): x=136, y=2, UP -> pred=0
+            self.h.set_ball(136, 2, DIR_RIGHT, DIR_UP)
             self.h.run_frame()
         self.assertEqual(self.h.state()["p1_y"], PLAYER_Y_MIN,
                          "AI must clamp at PLAYER_Y_MIN (0)")
@@ -242,7 +243,8 @@ class TestAIMovement(unittest.TestCase):
         """AI clamps at PLAYER_Y_MAX and does not overflow."""
         self.h.cpu.ram[self.h._ram("P1Y")] = PLAYER_Y_MAX - 2
         for _ in range(20):
-            self.h.set_ball(100, 180, DIR_RIGHT, 0)
+            # Ball arriving at y=183 at P1 intercept plane (x=138): x=136, y=181, DOWN -> pred=183
+            self.h.set_ball(136, 181, DIR_RIGHT, DIR_DOWN)
             self.h.run_frame()
         self.assertEqual(self.h.state()["p1_y"], PLAYER_Y_MAX,
                          "AI must clamp at PLAYER_Y_MAX")
