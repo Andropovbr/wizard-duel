@@ -123,14 +123,18 @@ class TestPlayerSelection(unittest.TestCase):
     """Switch COLOR/BW selects 2P vs 1P mode."""
 
     def test_color_switch_selects_2p(self):
-        """In COLOR mode, P1 responds to Joystick 2 down."""
+        """In COLOR mode, P1 responds to Joystick 2 down (1 or 2 scanlines/frame, 3 over 2 frames)."""
         h = AIHarness(mode_1p=False)
         h.boot_sync()
         initial_p1_y = h.state()["p1_y"]
         h.set_swcha(~JOY2_DOWN & 0xFF)
         h.run_frame()
-        self.assertEqual(h.state()["p1_y"], initial_p1_y + 1,
-                         "P1 must move DOWN when JOY2_DOWN is pressed in COLOR (2P) mode")
+        step1 = h.state()["p1_y"] - initial_p1_y
+        self.assertIn(step1, (1, 2),
+                      "P1 must move DOWN by 1 or 2 scanlines when JOY2_DOWN is pressed in COLOR (2P) mode")
+        h.run_frame()
+        self.assertEqual(h.state()["p1_y"], initial_p1_y + 3,
+                         "P1 must advance 3 scanlines over 2 consecutive frames (1.5 avg)")
 
     def test_bw_switch_selects_1p(self):
         """In B/W mode, P1 ignores Joystick 2."""
@@ -144,15 +148,19 @@ class TestPlayerSelection(unittest.TestCase):
         self.assertNotEqual(h.state()["p1_y"], P1_Y_INIT + 5)
 
     def test_2p_p1_responds_to_joystick_up_and_down(self):
-        """In 2P mode, P1 moves up on JOY2_UP and down on JOY2_DOWN."""
+        """In 2P mode, P1 moves up on JOY2_UP and down on JOY2_DOWN (3 scanlines / 2 frames)."""
         h = AIHarness(mode_1p=False)
         h.boot_sync()
-        # Up
+        # Up for 2 frames -> -3 scanlines
         h.set_swcha(~JOY2_UP & 0xFF)
         h.run_frame()
-        self.assertEqual(h.state()["p1_y"], P1_Y_INIT - 1)
-        # Down
+        self.assertLess(h.state()["p1_y"], P1_Y_INIT)
+        h.run_frame()
+        self.assertEqual(h.state()["p1_y"], P1_Y_INIT - 3)
+        # Down for 2 frames -> +3 scanlines back to P1_Y_INIT
         h.set_swcha(~JOY2_DOWN & 0xFF)
+        h.run_frame()
+        self.assertGreater(h.state()["p1_y"], P1_Y_INIT - 3)
         h.run_frame()
         self.assertEqual(h.state()["p1_y"], P1_Y_INIT)
 
@@ -239,15 +247,22 @@ class TestAIMovement(unittest.TestCase):
         self.assertEqual(self.h.state()["p1_y"], PLAYER_Y_MAX,
                          "AI must clamp at PLAYER_Y_MAX")
 
-    def test_ai_max_speed_is_one_pixel_per_frame(self):
-        """AI never moves more than 1 scanline per frame."""
+    def test_ai_max_speed_matches_balanced_paddle_speed(self):
+        """AI obeys the shared Round 17 speed: max 2 scanlines/frame, 1.5 avg."""
+        steps = []
         for _ in range(20):
             y_before = self.h.state()["p1_y"]
             self.h.set_ball(100, 0, DIR_RIGHT, 0)
             self.h.run_frame()
             y_after = self.h.state()["p1_y"]
             diff = abs(y_after - y_before)
-            self.assertLessEqual(diff, 1, "AI speed must not exceed 1 px/frame")
+            self.assertLessEqual(diff, 2, "AI speed must not exceed 2 scanlines/frame")
+            if diff > 0:
+                steps.append(diff)
+        self.assertTrue(steps, "AI should move toward ball")
+        # Once moving continuously, alternating 1/2 gives 1.5 scanlines/frame avg
+        self.assertIn(1, steps)
+        self.assertIn(2, steps)
 
     def test_reaction_delay_operates_periodically(self):
         """Reaction delay updates decision periodically (every 4 frames)."""

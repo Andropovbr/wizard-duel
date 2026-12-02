@@ -192,6 +192,13 @@ PLAYER_Y_MIN       = 0
 PLAYER_Y_MAX       = KERNEL_SCANLINES - PLAYER_HEIGHT - 1
 PADDLE_BITS        = %00111100
 
+; Paddle vertical speed (Round 17):
+; P0, P1, and 1P AI share a deterministic 1.5 scanlines/frame average by
+; alternating 1 and 2 scanlines on odd/even gameplay frames using bit 0 of
+; ai_timer (0 extra RAM bytes; cadence [1, 2, 1, 2]).
+PADDLE_STEP_MIN    = 1       ; odd gameplay frames (ai_timer bit 0 == 1)
+PADDLE_STEP_MAX    = 2       ; even gameplay frames (ai_timer bit 0 == 0)
+
 PLAYER1_X          = 16
 PLAYER2_X          = 136
 PLAYER_Y_INIT      = 83      ; (KERNEL_SCANLINES - PLAYER_HEIGHT) / 2 = centered vertically

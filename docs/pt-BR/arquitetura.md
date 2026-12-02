@@ -47,6 +47,14 @@ Funcionalidades:
   (`SLOPE_DIAG`). Os quiques nas paredes superior e inferior usam reflexão
   espelhada exata em `BALL_Y_MIN` (`0`) e `BALL_Y_MAX` (`183`) para passos de
   1 e 2 scanlines; a trajetória é restaurada em `InitGame` e `ResetRally`.
+* velocidade vertical balanceada dos paddles (Rodada 17): `UpdatePlayers` e
+  `UpdateAI` compartilham uma média determinística de `1,5` scanline/frame
+  alternando passos de `1` e `2` scanlines em quadros ímpares/pares
+  (`[1, 2, 1, 2]`) via bit 0 de `ai_timer` (zero bytes adicionais de RAM; passo
+  temporário mantido no scratch de VBLANK `evRow`). P0, P1 (2P) e P1 (IA 1P)
+  compartilham velocidade idêntica e clamping seguro em
+  `[PLAYER_Y_MIN (0), PLAYER_Y_MAX (166)]`, com resposta imediata ao joystick e
+  ausência total de deslocamento ao soltar o comando.
 
 Intencionalmente ainda não há sistema de magia, IA ofensiva ou HUD; as regras
 de jogo devem evoluir nas próximas rodadas sem exigir mudanças arquiteturais.
