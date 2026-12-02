@@ -55,6 +55,16 @@ Funcionalidades:
   compartilham velocidade idêntica e clamping seguro em
   `[PLAYER_Y_MIN (0), PLAYER_Y_MAX (166)]`, com resposta imediata ao joystick e
   ausência total de deslocamento ao soltar o comando.
+* previsão geométrica de interceptação da IA (Rodada 18B): quando a bola se
+  aproxima de P1 (`ball_dx == DIR_RIGHT`), `UpdateAI` chama `PredictBallY`
+  (posicionada na folga de `ALIGN 256` em `$F583..$F5FF`, +0 B ROM, +0 B RAM).
+  Enquanto `ball_x < AI_PREDICT_X_MIN` (`72`), P1 acompanha `ball_y` de forma
+  reativa; a partir de `ball_x >= 72`, calcula a linha exata de interceptação
+  em `AI_P1_INTERCEPT_X` (`138`) usando `dy = dx` (`SLOPE_DIAG`) ou
+  `dy = dx >> 2` (`SLOPE_FLAT`) com reflexão espelhada única exata em
+  `BALL_Y_MIN` (`0`) e `BALL_Y_MAX` (`183`). O intervalo de reação de 4 frames,
+  a velocidade máxima de `1,5` sl/f, `AI_DEADZONE`, o retorno ao centro em
+  `DIR_LEFT` e a supressão de disparos permanecem inalterados.
 
 Intencionalmente ainda não há sistema de magia, IA ofensiva ou HUD; as regras
 de jogo devem evoluir nas próximas rodadas sem exigir mudanças arquiteturais.

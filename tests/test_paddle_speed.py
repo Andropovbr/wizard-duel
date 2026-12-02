@@ -301,21 +301,23 @@ class TestAIBalancedSpeedAndStress(unittest.TestCase):
     def test_ai_clamps_safely_at_both_arena_edges_with_step_2(self):
         """AI never underflows below 0 or overflows above 166 on step=2 frames."""
         # Top clamp starting at P1Y = 1 on an even (step=2) decision frame
+        # (x=136, y=2, DIR_UP -> predicts exact intercept y=0 at x=138)
         h = PaddleSpeedHarness(mode_1p=True)
         h.set_paddles(p0_y=82, p1_y=1)
         h.set_ai_timer(3)
         for _ in range(8):
-            h.set_ball(x=80, y=0, dx=DIR_RIGHT, dy=0)
+            h.set_ball(x=136, y=2, dx=DIR_RIGHT, dy=DIR_UP)
             h.run_frame()
             self.assertTrue(PLAYER_Y_MIN <= h.state()["p1_y"] <= PLAYER_Y_MAX)
         self.assertEqual(h.state()["p1_y"], PLAYER_Y_MIN)
 
         # Bottom clamp starting at P1Y = 165 on an even (step=2) decision frame
+        # (x=136, y=181, DIR_DOWN -> predicts exact intercept y=183 at x=138)
         h = PaddleSpeedHarness(mode_1p=True)
         h.set_paddles(p0_y=82, p1_y=PLAYER_Y_MAX - 1)
         h.set_ai_timer(3)
         for _ in range(8):
-            h.set_ball(x=80, y=183, dx=DIR_RIGHT, dy=0)
+            h.set_ball(x=136, y=181, dx=DIR_RIGHT, dy=DIR_DOWN)
             h.run_frame()
             self.assertTrue(PLAYER_Y_MIN <= h.state()["p1_y"] <= PLAYER_Y_MAX)
         self.assertEqual(h.state()["p1_y"], PLAYER_Y_MAX)

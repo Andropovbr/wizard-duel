@@ -543,17 +543,23 @@ COLOR_BW_BIT = %00001000  ; bit 3: 1 = COLOR (2P mode), 0 = B/W (1P mode)
 SWCHB_DEFAULT = (SELECT_BIT | RESET_BIT | COLOR_BW_BIT)
 
 ; ---------------------------------------------------------------------------
-; Single-player AI constants (Round 14)
+; Single-player AI constants (Round 14, interception prediction Round 18B)
 ; ---------------------------------------------------------------------------
-; AI tracks the ball vertically when approaching P1 (ball_dx == DIR_RIGHT),
-; or returns to arena center (P1_Y_INIT) when the ball recedes (DIR_LEFT).
-; Evaluates decisions periodically every 4 frames (reaction delay).
+; AI evaluates decisions periodically every 4 frames (reaction delay) and
+; moves at the shared 1.5 scanlines/frame paddle speed. When the ball moves
+; right (approaching P1):
+;   - ball_x <  AI_PREDICT_X_MIN (72): tracks current ball_y (reactive).
+;   - ball_x >= AI_PREDICT_X_MIN (72): geometric interception prediction at
+;     AI_P1_INTERCEPT_X (138 = P1 leftmost lit pixel) with single wall bounce.
+; When the ball recedes (DIR_LEFT), AI returns to arena center (P1_Y_INIT).
 AI_DEADZONE             = 2           ; +-2 scanlines deadzone around paddle center
 AI_PADDLE_CENTER_OFFSET = 8           ; paddle center = P1Y + 8 (for 18-line paddle)
 AI_REACTION_MASK        = %00000011   ; re-evaluate decision every 4 frames (ai_timer & 3 == 0)
 AI_DIR_NONE             = 0
 AI_DIR_UP               = 1
 AI_DIR_DOWN             = 2
+AI_P1_INTERCEPT_X       = PLAYER2_X + 2 ; 138: P1 first lit contact pixel (PADDLE_BITS)
+AI_PREDICT_X_MIN        = 72          ; horizontal threshold to activate prediction
 
 ; ---------------------------------------------------------------------------
 ; Progressive ball speed constants (Round 15)
