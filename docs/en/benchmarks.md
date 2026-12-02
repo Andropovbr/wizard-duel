@@ -9,24 +9,30 @@ Measured deterministically from the assembled build artifacts (no display):
 | ROM used          | high-water mark of emitted code/data below $FFFA    |
 | RAM used          | RIOT variables allocated via `DS`                   |
 | Frame scanlines   | `FRAME_SCANLINES` constant (262 for NTSC)           |
+| Gameplay scanlines | max scanlines observed across menu & gameplay runs |
 | Kernel worst case | worst kernel scanline cost, recomputed from listing |
 | Kernel best case  | cheapest kernel scanline cost                       |
 | Kernel slack      | `kernel_budget - kernel_worst`                      |
 | VBLANK timer      | `VBLANK_TIMER_VALUE` (77 since Round 6)             |
-| VBLANK worst work | TIM64T write -> first `LDA INTIM` (worst, emulated) |
+| VBLANK menu work  | TIM64T write -> first `LDA INTIM` in `STATE_MENU`   |
+| VBLANK gameplay work | worst `TIM64T -> LDA INTIM` across gameplay scenarios |
+| VBLANK worst work | `max(vblank_menu_work, vblank_gameplay_work)`       |
 | VBLANK margin     | `(timer - 1) * 64 - vblank_work`                    |
-| Overscan loop     | `OVERSCAN_LOOP_COUNT` WSYNC writes                  |
+| Overscan loop     | `OVERSCAN_LOOP_COUNT` WSYNC writes + worst pre-loop |
 
 ## VBLANK margin
 
 The VBLANK wait is only deterministic when the work before it finishes
 comfortably before the timer expires; otherwise `WaitVBlank` falls through at
 the variable work end and the frame shakes (Round 6 bug). `vblank_work` is
-measured with the emulator's realistic branch timing under the worst-case
-input (both missiles + both collision latches + alternating fire, HP kept
-full), and `vblank_margin = (timer - 1) * 64 - vblank_work` is the slack
-before the poll would exit early. A negative margin means the frame length is
-input-dependent and is a hard regression.
+measured with the emulator's realistic branch timing separately across
+`STATE_MENU` (`vblank_menu_work`) and stressed `STATE_PLAYING` scenarios
+(`vblank_gameplay_work`, recording the responsible scenario in
+`vblank_worst_scenario`: simultaneous 2P movement, two active/spawning
+missiles, `BuildEvents` row clustering, high-X `PosObject`, 1P AI decision,
+SCORE goal/KO). `vblank_margin = (timer - 1) * 64 - vblank_work` is the slack
+before the poll would exit early. A negative margin or `gameplay_scanlines !=
+262` means the frame length is input-dependent and is a hard regression.
 
 ## Kernel slack
 

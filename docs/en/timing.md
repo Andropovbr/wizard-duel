@@ -353,3 +353,27 @@ shake was exactly this class of bug: visually fine in an emulator with
 shortcut branch timing, it broke on real silicon because the timer budget did
 not cover the true worst-case work. The emulator now models the real cycle
 costs so the regression is caught deterministically.
+
+### Round 16A: gameplay VBLANK overrun under simultaneous 2P movement and missiles
+
+During Round 16 analysis, profiling `STATE_PLAYING` revealed that
+`tools/benchmark.py` had only measured `STATE_MENU` (2620 cycles), hiding a
+pre-existing VBLANK overrun in active 2P gameplay. With both missiles active,
+`PositionPlayers` + `PositionBall` + `PositionMissiles` aligns the start of
+`BuildEvents` to 1056–1076 cycles after `STA TIM64T`, leaving 3869 cycles
+before the `VBLANK_TIMER_VALUE = 77` 263-scanline boundary (4925 cycles
+pre-`LDA INTIM`, 4864 cycles `INTIM == 0` expiry). Under simultaneous player
+movement and two active/spawning missiles (`P0Y=81, P1Y=82, m0_y=88, m1_y=89,
+ball_y=91`), `BuildEvents` reached 3885 cycles (and up to 4004 cycles under
+row-clustering stress), pushing `vblank_work` to 4941–4955+ cycles and
+slipping frames to 19988 cycles (263 scanlines).
+
+Round 16A resolves this inside `BuildEvents` / `AppendEvent` / `ConvertDeltas`
+without altering the visible kernel, positioning routines, or frame structure:
+table-driven `.emitObj` dispatch (`emitRegTbl`/`emitValTbl`/`emitBitTbl`),
+fall-through OFF checks, `times5Tbl` replacing repeated `5*(tblLen-1)+5`
+arithmetic, and zeroing the marker trailing bytes once in `ConvertDeltas`.
+Worst-case `BuildEvents` dropped by ~349–370 cycles (4004 -> 3655 cycles;
+gameplay worst `vblank_work` 4951+ -> 4566 cycles, effective margin +298 cycles),
+and `tools/benchmark.py` now profiles both menu and gameplay paths separately.
+

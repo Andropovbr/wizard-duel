@@ -376,3 +376,28 @@ visualmente correto em um emulador com timing de branch abreviado, ele
 quebrava no silício real porque o orçamento do timer não cobria o pior caso
 de trabalho verdadeiro. O emulador agora modela os custos reais de ciclo para
 que a regressão seja detectada deterministicamente.
+
+### Rodada 16A: estouro de VBLANK em gameplay com movimento 2P e mísseis simultâneos
+
+Durante a análise da Rodada 16, a instrumentação de `STATE_PLAYING` revelou
+que `tools/benchmark.py` media apenas `STATE_MENU` (2620 ciclos), ocultando um
+estouro de VBLANK preexistente em gameplay ativo 2P. Com ambos os mísseis
+ativos, `PositionPlayers` + `PositionBall` + `PositionMissiles` alinha o início
+de `BuildEvents` em 1056–1076 ciclos após `STA TIM64T`, deixando 3869 ciclos
+antes da fronteira de 263 scanlines de `VBLANK_TIMER_VALUE = 77` (4925 ciclos
+pré-`LDA INTIM`, expiração `INTIM == 0` em 4864 ciclos). Com movimento
+simultâneo dos jogadores e dois mísseis ativos/disparados (`P0Y=81, P1Y=82,
+m0_y=88, m1_y=89, ball_y=91`), `BuildEvents` atingia 3885 ciclos (e até 4004
+ciclos sob empilhamento de linhas), elevando `vblank_work` para 4941–4955+
+ciclos e derrubando o quadro para 19988 ciclos (263 scanlines).
+
+A Rodada 16A corrige o problema em `BuildEvents` / `AppendEvent` /
+`ConvertDeltas` sem alterar o kernel visível, as rotinas de posicionamento ou a
+estrutura do quadro: despacho por tabelas em `.emitObj`
+(`emitRegTbl`/`emitValTbl`/`emitBitTbl`), queda direta no caminho OFF,
+`times5Tbl` substituindo o cálculo repetido de `5*(tblLen-1)+5` e zeragem
+única dos bytes finais do marcador em `ConvertDeltas`. O pior caso do
+`BuildEvents` caiu ~349–370 ciclos (4004 -> 3655 ciclos; pior `vblank_work` de
+gameplay 4951+ -> 4566 ciclos, margem efetiva +298 ciclos), e
+`tools/benchmark.py` passou a medir menu e gameplay separadamente.
+

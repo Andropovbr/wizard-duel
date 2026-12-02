@@ -1751,14 +1751,17 @@ BuildEvents:
     LDA P0Y                   ; 3   OFF candidate
     CLC                       ; 2
     ADC #PLAYER_HEIGHT        ; 2
-    JMP .p0Cand               ; 3
-.p0OnCand:
-    LDA P0Y                   ; 3   ON candidate
-.p0Cand:
     CMP evRow                 ; 3
     BCS .scanP1               ; 2/3
     STA evRow                 ; 3
-    LDX #2                    ; 2   candidate: P0
+    LDX #1                    ; 2   candidate: P0 OFF
+    BNE .scanP1               ; 3   always taken (X = 1)
+.p0OnCand:
+    LDA P0Y                   ; 3   ON candidate
+    CMP evRow                 ; 3
+    BCS .scanP1               ; 2/3
+    STA evRow                 ; 3
+    LDX #0                    ; 2   candidate: P0 ON
 .scanP1:
     LDA nullDelta             ; 3
     AND #OBJ_P1_BIT           ; 2
@@ -1769,14 +1772,17 @@ BuildEvents:
     LDA P1Y                   ; 3   OFF candidate
     CLC                       ; 2
     ADC #PLAYER_HEIGHT        ; 2
-    JMP .p1Cand               ; 3
-.p1OnCand:
-    LDA P1Y                   ; 3   ON candidate
-.p1Cand:
     CMP evRow                 ; 3
     BCS .scanBall             ; 2/3
     STA evRow                 ; 3
-    LDX #3                    ; 2   candidate: P1
+    LDX #3                    ; 2   candidate: P1 OFF
+    BNE .scanBall             ; 3   always taken (X = 3)
+.p1OnCand:
+    LDA P1Y                   ; 3   ON candidate
+    CMP evRow                 ; 3
+    BCS .scanBall             ; 2/3
+    STA evRow                 ; 3
+    LDX #2                    ; 2   candidate: P1 ON
 .scanBall:
     ; ---- Ball (bit 4): scanned AFTER players so players win row ties ----
     ; When Ball and a player share a row, they are reordered within the slot
@@ -1790,14 +1796,17 @@ BuildEvents:
     LDA ball_y                ; 3   OFF candidate
     CLC                       ; 2
     ADC #BALL_HEIGHT          ; 2
-    JMP .ballCand             ; 3
-.ballOnCand:
-    LDA ball_y                ; 3   ON candidate
-.ballCand:
     CMP evRow                 ; 3
     BCS .scanM0               ; 2/3
     STA evRow                 ; 3
-    LDX #4                    ; 2   candidate: Ball
+    LDX #5                    ; 2   candidate: Ball OFF
+    BNE .scanM0               ; 3   always taken (X = 5)
+.ballOnCand:
+    LDA ball_y                ; 3   ON candidate
+    CMP evRow                 ; 3
+    BCS .scanM0               ; 2/3
+    STA evRow                 ; 3
+    LDX #4                    ; 2   candidate: Ball ON
 .scanM0:
     LDA nullDelta             ; 3
     AND #OBJ_M0_BIT           ; 2
@@ -1808,14 +1817,17 @@ BuildEvents:
     LDA m0_y                  ; 3   OFF candidate
     CLC                       ; 2
     ADC #MISSILE_HEIGHT       ; 2
-    JMP .m0Cand               ; 3
-.m0OnCand:
-    LDA m0_y                  ; 3   ON candidate
-.m0Cand:
     CMP evRow                 ; 3
     BCS .scanM1               ; 2/3
     STA evRow                 ; 3
-    LDX #1                    ; 2   candidate: M0
+    LDX #7                    ; 2   candidate: M0 OFF
+    BNE .scanM1               ; 3   always taken (X = 7)
+.m0OnCand:
+    LDA m0_y                  ; 3   ON candidate
+    CMP evRow                 ; 3
+    BCS .scanM1               ; 2/3
+    STA evRow                 ; 3
+    LDX #6                    ; 2   candidate: M0 ON
 .scanM1:
     LDA nullDelta             ; 3
     AND #OBJ_M1_BIT           ; 2
@@ -1826,145 +1838,63 @@ BuildEvents:
     LDA m1_y                  ; 3   OFF candidate
     CLC                       ; 2
     ADC #MISSILE_HEIGHT       ; 2
-    JMP .m1Cand               ; 3
-.m1OnCand:
-    LDA m1_y                  ; 3   ON candidate
-.m1Cand:
     CMP evRow                 ; 3
     BCS .emitObj              ; 2/3
     STA evRow                 ; 3
-    LDX #0                    ; 2   candidate: M1
+    LDX #9                    ; 2   candidate: M1 OFF
+    BNE .emitObj              ; 3   always taken (X = 9)
+.m1OnCand:
+    LDA m1_y                  ; 3   ON candidate
+    CMP evRow                 ; 3
+    BCS .emitObj              ; 2/3
+    STA evRow                 ; 3
+    LDX #8                    ; 2   candidate: M1 ON
 .emitObj:
-    CPX #4                    ; 2   dispatch on the smallest event
-    BEQ .emitBall             ; 2/3
-    CPX #0                    ; 2
-    BEQ .emitM1               ; 2/3
-    CPX #1                    ; 2
-    BEQ .emitM0               ; 2/3
-    CPX #2                    ; 2
-    BEQ .tP0                  ; 2/3  (trampoline: .emitP0 is >127 bytes away)
-    JMP .emitP1               ; 3
-.tP0:
-    JMP .emitP0               ; 3
-.emitBall:
-    LDA evCnt                 ; 3   ON still pending?
-    AND #OBJ_BALL_BIT         ; 2
-    BNE .emitBallOn           ; 2/3
-    LDA ball_y                ; 3   Ball OFF
-    CLC                       ; 2
-    ADC #BALL_HEIGHT          ; 2
-    LDX #EV_REG_ENABL         ; 2
-    LDY #0                    ; 2
+    TXA                       ; 2   X = 0..9 (even = ON, odd = OFF)
+    PHA                       ; 3   preserve candidate index across AppendEvent
+    LDY emitValTbl,X          ; 4
+    LDA emitRegTbl,X          ; 4
+    TAX                       ; 2   X = register index
+    LDA evRow                 ; 3   A = row (already computed by .scan*)
     JSR AppendEvent           ; 6
-    LDA nullDelta             ; 3   Ball done: clear the active bit
-    EOR #OBJ_BALL_BIT         ; 2
-    STA nullDelta             ; 3
-    JMP .selectionLoop        ; 3
-.emitBallOn:
-    LDA ball_y                ; 3   Ball ON
-    LDX #EV_REG_ENABL         ; 2
-    LDY #BALL_ENABLE          ; 2
-    JSR AppendEvent           ; 6
-    LDA evCnt                 ; 3   ON emitted: clear the on-pending bit
-    EOR #OBJ_BALL_BIT         ; 2
+    PLA                       ; 4   restore candidate index (0..9)
+    TAX                       ; 2
+    LSR                       ; 2   Carry = 0 (ON) or 1 (OFF)
+    BCS .clearActive          ; 2/3
+    LDA evCnt                 ; 3   ON emitted: clear on-pending bit
+    EOR emitBitTbl,X          ; 4
     STA evCnt                 ; 3
     JMP .selectionLoop        ; 3
-.emitM1:
-    LDA evCnt                 ; 3
-    AND #OBJ_M1_BIT           ; 2
-    BNE .emitM1On             ; 2/3
-    LDA m1_y                  ; 3   M1 OFF
-    CLC                       ; 2
-    ADC #MISSILE_HEIGHT       ; 2
-    LDX #EV_REG_ENAM1         ; 2
-    LDY #0                    ; 2
-    JSR AppendEvent           ; 6
-    LDA nullDelta             ; 3   M1 done
-    EOR #OBJ_M1_BIT           ; 2
+.clearActive:
+    LDA nullDelta             ; 3   OFF emitted: clear active bit
+    EOR emitBitTbl,X          ; 4
     STA nullDelta             ; 3
-    JMP .selectionLoop        ; 3
-.emitM1On:
-    LDA m1_y                  ; 3   M1 ON
-    LDX #EV_REG_ENAM1         ; 2
-    LDY #MISSILE_ENABLE       ; 2
-    JSR AppendEvent           ; 6
-    LDA evCnt                 ; 3   ON emitted
-    EOR #OBJ_M1_BIT           ; 2
-    STA evCnt                 ; 3
-    JMP .selectionLoop        ; 3
-.emitM0:
-    LDA evCnt                 ; 3
-    AND #OBJ_M0_BIT           ; 2
-    BNE .emitM0On             ; 2/3
-    LDA m0_y                  ; 3   M0 OFF
-    CLC                       ; 2
-    ADC #MISSILE_HEIGHT       ; 2
-    LDX #EV_REG_ENAM0         ; 2
-    LDY #0                    ; 2
-    JSR AppendEvent           ; 6
-    LDA nullDelta             ; 3   M0 done
-    EOR #OBJ_M0_BIT           ; 2
-    STA nullDelta             ; 3
-    JMP .selectionLoop        ; 3
-.emitM0On:
-    LDA m0_y                  ; 3   M0 ON
-    LDX #EV_REG_ENAM0         ; 2
-    LDY #MISSILE_ENABLE       ; 2
-    JSR AppendEvent           ; 6
-    LDA evCnt                 ; 3   ON emitted
-    EOR #OBJ_M0_BIT           ; 2
-    STA evCnt                 ; 3
-    JMP .selectionLoop        ; 3
-.emitP0:
-    LDA evCnt                 ; 3
-    AND #OBJ_P0_BIT           ; 2
-    BNE .emitP0On             ; 2/3
-    LDA P0Y                   ; 3   P0 OFF
-    CLC                       ; 2
-    ADC #PLAYER_HEIGHT        ; 2
-    LDX #EV_REG_GRP0          ; 2
-    LDY #0                    ; 2
-    JSR AppendEvent           ; 6
-    LDA nullDelta             ; 3   P0 done
-    EOR #OBJ_P0_BIT           ; 2
-    STA nullDelta             ; 3
-    JMP .selectionLoop        ; 3
-.emitP0On:
-    LDA P0Y                   ; 3   P0 ON
-    LDX #EV_REG_GRP0          ; 2
-    LDY #PADDLE_BITS          ; 2
-    JSR AppendEvent           ; 6
-    LDA evCnt                 ; 3   ON emitted
-    EOR #OBJ_P0_BIT           ; 2
-    STA evCnt                 ; 3
-    JMP .selectionLoop        ; 3
-.emitP1:
-    LDA evCnt                 ; 3
-    AND #OBJ_P1_BIT           ; 2
-    BNE .emitP1On             ; 2/3
-    LDA P1Y                   ; 3   P1 OFF
-    CLC                       ; 2
-    ADC #PLAYER_HEIGHT        ; 2
-    LDX #EV_REG_GRP1          ; 2
-    LDY #0                    ; 2
-    JSR AppendEvent           ; 6
-    LDA nullDelta             ; 3   P1 done
-    EOR #OBJ_P1_BIT           ; 2
-    STA nullDelta             ; 3
-    JMP .selectionLoop        ; 3
-.emitP1On:
-    LDA P1Y                   ; 3   P1 ON
-    LDX #EV_REG_GRP1          ; 2
-    LDY #PADDLE_BITS          ; 2
-    JSR AppendEvent           ; 6
-    LDA evCnt                 ; 3   ON emitted
-    EOR #OBJ_P1_BIT           ; 2
-    STA evCnt                 ; 3
     JMP .selectionLoop        ; 3
 .buildDone:
 
     ; ---- convert absolute rows to kernel deltas ----
-    JMP ConvertDeltas       ; 3
+    JMP ConvertDeltas         ; 3
+
+emitRegTbl:
+    DC.B EV_REG_GRP0, EV_REG_GRP0
+    DC.B EV_REG_GRP1, EV_REG_GRP1
+    DC.B EV_REG_ENABL, EV_REG_ENABL
+    DC.B EV_REG_ENAM0, EV_REG_ENAM0
+    DC.B EV_REG_ENAM1, EV_REG_ENAM1
+emitValTbl:
+    DC.B PADDLE_BITS, 0
+    DC.B PADDLE_BITS, 0
+    DC.B BALL_ENABLE, 0
+    DC.B MISSILE_ENABLE, 0
+    DC.B MISSILE_ENABLE, 0
+emitBitTbl:
+    DC.B OBJ_P0_BIT, OBJ_P0_BIT
+    DC.B OBJ_P1_BIT, OBJ_P1_BIT
+    DC.B OBJ_BALL_BIT, OBJ_BALL_BIT
+    DC.B OBJ_M0_BIT, OBJ_M0_BIT
+    DC.B OBJ_M1_BIT, OBJ_M1_BIT
+times5Tbl:
+    DC.B 0, 5, 10, 15, 20, 25, 30, 35, 40, 45
 
 ; =============================================================================
 ; AppendEvent
@@ -2027,19 +1957,10 @@ AppendEvent:
     PLA                     ; 4   discard the saved value
     RTS                     ; 6
 .haveRoom:
-    LDA tblLen              ; 3
+    LDY tblLen              ; 3
     BEQ .firstEntry         ; 2/3  empty table -> first entry at offset 5
-    ; Y = offset of the last real entry = 5 * (tblLen - 1) + 5, without X
-    SEC                     ; 2
-    SBC #1                  ; 2   tblLen - 1
-    STA tempCount           ; 3
-    ASL                     ; 2
-    ASL                     ; 2   4 * (tblLen - 1)
-    CLC                     ; 2
-    ADC tempCount           ; 3   5 * (tblLen - 1)
-    CLC                     ; 2
-    ADC #5                  ; 2   + dummy offset
-    TAY                     ; 2
+    LDA times5Tbl,Y         ; 4    5 * tblLen = offset of last real entry
+    TAY                     ; 2    (X preserved for .sameRow checks)
 .scanBack:
     LDA evTbl,Y             ; 4   current entry's row
     CMP evRow               ; 3
@@ -2061,7 +1982,8 @@ AppendEvent:
 .firstEntry:
     LDY #5                  ; 2   first real entry at offset 5 (after the dummy)
 .writeEntry:
-    ; ---- write the new entry at Y, fresh marker at Y+5 ----
+    ; ---- write the new entry at Y, fresh marker sentinel at Y+5 ----
+    ; Marker reg1..val2 bytes are zeroed once at the end of ConvertDeltas.
     PLA                     ; 4   register index
     STA evTbl+1,Y           ; 4   reg1
     PLA                     ; 4   value
@@ -2073,11 +1995,6 @@ AppendEvent:
     STA evTbl,Y             ; 4   row
     LDA #EV_MARKER_ROW      ; 2
     STA evTbl+5,Y           ; 4   fresh marker 5 bytes on
-    LDA #0                  ; 2
-    STA evTbl+6,Y           ; 4   marker reg1
-    STA evTbl+7,Y           ; 4   marker val1
-    STA evTbl+8,Y           ; 4   marker reg2
-    STA evTbl+9,Y           ; 4   marker val2
     INC tblLen              ; 5
     RTS                     ; 6
 .sameRow:
@@ -2220,22 +2137,19 @@ AppendEvent:
 ; =============================================================================
 ShiftBy5:                    ; Y = first index to move
     STY tempCount            ; 3   remember the insertion point
-    LDA tblLen               ; 3   number of real entries
-    ASL                     ; 2
-    ASL                     ; 2   4 * tblLen
-    CLC                     ; 2
-    ADC tblLen              ; 3   5 * tblLen = offset of the marker
-    CLC                     ; 2
-    ADC #10                 ; 2   one past the top byte (X = top + 1, dummy
-                            ;     offset included)
-    TAX                     ; 2
+    LDX tblLen               ; 3   number of real entries
+    LDA times5Tbl,X          ; 4   5 * tblLen = offset of the marker
+    CLC                      ; 2
+    ADC #10                  ; 2   one past the top byte (X = top + 1, dummy
+                             ;     offset included)
+    TAX                      ; 2
 .shift5Loop:
-    DEX                     ; 2   next byte down
-    LDA evTbl,X             ; 4   copy the byte...
-    STA evTbl+5,X           ; 4   ...five positions up
-    CPX tempCount           ; 3   stop after the insertion point
-    BNE .shift5Loop         ; 2/3
-    RTS                     ; 6
+    DEX                      ; 2   next byte down
+    LDA evTbl,X              ; 4   copy the byte...
+    STA evTbl+5,X            ; 4   ...five positions up
+    CPX tempCount            ; 3   stop after the insertion point
+    BNE .shift5Loop          ; 2/3
+    RTS                      ; 6
 
 ; =============================================================================
 ; ConvertDeltas
@@ -2255,33 +2169,38 @@ ShiftBy5:                    ; Y = first index to move
 ; Clobbers A, X, Y, evRow, tempCount and nullDelta.
 ; =============================================================================
 ConvertDeltas:
-    LDY #5                  ; 2   first real entry at offset 5 (after the dummy)
-    LDX tblLen              ; 3   number of real entries
-    BEQ .noEvents           ; 2/3
-    LDA evTbl,Y             ; 4   first real row
-    STA nullDelta           ; 3   prime delta = row_1
+    LDY #5                   ; 2   first real entry at offset 5 (after the dummy)
+    LDX tblLen               ; 3   number of real entries
+    BEQ .noEvents            ; 2/3
+    LDA evTbl,Y              ; 4   first real row
+    STA nullDelta            ; 3   prime delta = row_1
 .deltaLoop:
-    LDA evTbl,Y             ; 4   absolute row of the current entry
-    STA evRow               ; 3   remember it
-    LDA evTbl+5,Y           ; 4   next entry's row
-    CMP #EV_MARKER_ROW      ; 2   next entry is the end-marker?
-    BNE .notLast            ; 2/3  no -> use its row as the next boundary
-    LDA #KERNEL_SCANLINES   ; 2   yes -> gap to the marker on line 184
+    LDA evTbl,Y              ; 4   absolute row of the current entry
+    STA evRow                ; 3   remember it
+    LDA evTbl+5,Y            ; 4   next entry's row
+    CMP #EV_MARKER_ROW       ; 2   next entry is the end-marker?
+    BNE .notLast             ; 2/3  no -> use its row as the next boundary
+    LDA #KERNEL_SCANLINES    ; 2   yes -> gap to the marker on line 184
 .notLast:
-    SEC                     ; 2
-    SBC evRow               ; 3   delta = next - current
-    STA evTbl,Y             ; 4   store the delta
-    TYA                     ; 2   advance to the next entry
-    CLC                     ; 2
-    ADC #5                  ; 2
-    TAY                     ; 2
-    DEX                     ; 2
-    BNE .deltaLoop          ; 2/3
-    RTS                     ; 6
+    SEC                      ; 2
+    SBC evRow                ; 3   delta = next - current
+    STA evTbl,Y              ; 4   store the delta
+    TYA                      ; 2   advance to the next entry
+    CLC                      ; 2
+    ADC #5                   ; 2
+    TAY                      ; 2
+    DEX                      ; 2
+    BNE .deltaLoop           ; 2/3
+    LDA #0                   ; 2   zero marker reg1..val2 once (Y = marker offset)
+    STA evTbl+1,Y            ; 4
+    STA evTbl+2,Y            ; 4
+    STA evTbl+3,Y            ; 4
+    STA evTbl+4,Y            ; 4
+    RTS                      ; 6
 .noEvents:
-    LDA #KERNEL_SCANLINES   ; 2
-    STA nullDelta           ; 3   185: count straight to the marker
-    RTS                     ; 6
+    LDA #KERNEL_SCANLINES    ; 2
+    STA nullDelta            ; 3   185: count straight to the marker
+    RTS                      ; 6
 
 ; =============================================================================
 ; PosObject - position object X (0..5) at horizontal pixel position A.

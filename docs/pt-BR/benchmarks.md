@@ -9,24 +9,30 @@ Medidas deterministicamente a partir dos artefatos do build (sem tela):
 | ROM usada         | marca d'água alta do código/dados emitidos abaixo de $FFFA |
 | RAM usada         | variáveis do RIOT alocadas via `DS`                |
 | Scanlines do quadro | constante `FRAME_SCANLINES` (262 para NTSC)       |
+| Scanlines em gameplay | máximo observado nos cenários de menu e gameplay |
 | Pior caso do kernel | maior custo de scanline do kernel, recalculado do listing |
 | Melhor caso do kernel | menor custo de scanline do kernel              |
 | Kernel slack      | `kernel_budget - kernel_worst`                     |
 | Timer do VBLANK   | `VBLANK_TIMER_VALUE` (77 desde a Rodada 6)         |
-| Trabalho do VBLANK | escrita do TIM64T -> primeiro `LDA INTIM` (pior, emulado) |
+| Trabalho VBLANK (menu) | `TIM64T` -> primeiro `LDA INTIM` em `STATE_MENU` |
+| Trabalho VBLANK (gameplay) | pior `TIM64T -> LDA INTIM` em `STATE_PLAYING` |
+| Trabalho do VBLANK | `max(vblank_menu_work, vblank_gameplay_work)`     |
 | Folga do VBLANK   | `(timer - 1) * 64 - vblank_work`                   |
-| Loop do overscan  | escritas de `OVERSCAN_LOOP_COUNT` `WSYNC`          |
+| Loop do overscan  | escritas de `OVERSCAN_LOOP_COUNT` `WSYNC` + pior pré-loop |
 
 ## Folga do VBLANK
 
 A espera do VBLANK só é determinística quando o trabalho anterior termina
 confortavelmente antes de o timer expirar; caso contrário `WaitVBlank` cai
 para fora no fim variável do trabalho e o quadro treme (bug da Rodada 6).
-`vblank_work` é medido com o timing de branch realista do emulador sob a
-entrada de pior caso (dois mísseis + dois latches de colisão + disparo
-alternado, HP mantido cheio), e `vblank_margin = (timer - 1) * 64 -
-vblank_work` é a folga antes de o poll sair cedo. Uma folga negativa significa
-que o comprimento do quadro depende da entrada e é uma regressão hard.
+`vblank_work` é medido com o timing de branch realista do emulador separadamente
+para `STATE_MENU` (`vblank_menu_work`) e cenários estressados de `STATE_PLAYING`
+(`vblank_gameplay_work`, registrando o cenário responsável em
+`vblank_worst_scenario`: movimento 2P simultâneo, dois mísseis ativos/disparando,
+empilhamento no `BuildEvents`, `PosObject` em X alto, decisão de IA 1P, gol/KO
+em SCORE). `vblank_margin = (timer - 1) * 64 - vblank_work` é a folga antes de
+o poll sair cedo. Uma folga negativa ou `gameplay_scanlines != 262` significa que
+o comprimento do quadro depende da entrada e é uma regressão hard.
 
 ## Kernel slack
 

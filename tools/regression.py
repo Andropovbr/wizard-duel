@@ -80,7 +80,10 @@ METRICS = [
     ("ram_used", "RAM used", "B"),
     ("kernel_worst", "Kernel worst case", "cycles"),
     ("kernel_slack", "Kernel slack", "cycles"),
+    ("vblank_work", "VBLANK worst work", "cycles"),
+    ("vblank_margin", "VBLANK margin", "cycles"),
     ("scanlines", "Frame scanlines", ""),
+    ("gameplay_scanlines", "Gameplay scanlines", ""),
 ]
 
 
@@ -152,6 +155,13 @@ def compare(base, current):
     if current.get("scanlines") != EXPECTED_SCANLINES:
         hard.append(f"scanline count {current.get('scanlines')} != "
                     f"{EXPECTED_SCANLINES}")
+    if (current.get("gameplay_scanlines") is not None
+            and current["gameplay_scanlines"] != EXPECTED_SCANLINES):
+        hard.append(f"gameplay scanline count {current['gameplay_scanlines']} != "
+                    f"{EXPECTED_SCANLINES}")
+    if (current.get("vblank_margin") is not None
+            and current["vblank_margin"] < 0):
+        hard.append(f"VBLANK margin {current['vblank_margin']} < 0 cycles")
     return rows, warnings, hard
 
 
