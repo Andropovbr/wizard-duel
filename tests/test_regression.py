@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tests"))
 
 from common import ROM_PATH, ROM_LIMIT, RAM_LIMIT
-from benchmark import LATEST, migrate_history
+from benchmark import FIELDNAMES, LATEST, migrate_history
 from regression import (EXPECTED_SCANLINES, PROJECT_RAM_BUDGET, SCANLINE_BUDGET,
                         RAM_PRESSURE_STRONG_PCT, RAM_PRESSURE_WARN_PCT,
                         WARN_KERNEL_SLACK_DECREASE, WARN_KERNEL_WORST_INCREASE,
@@ -229,6 +229,18 @@ class TestHardRegressions(unittest.TestCase):
         _, _, hard = compare(BASE, cur)
         self.assertTrue(any("scanline count" in h for h in hard))
 
+    def test_gameplay_scanlines_invalid_fails(self):
+        cur = dict(BASE)
+        cur["gameplay_scanlines"] = EXPECTED_SCANLINES + 1
+        _, _, hard = compare(BASE, cur)
+        self.assertTrue(any("gameplay scanline count" in h for h in hard))
+
+    def test_negative_vblank_margin_fails(self):
+        cur = dict(BASE)
+        cur["vblank_margin"] = -16
+        _, _, hard = compare(BASE, cur)
+        self.assertTrue(any("VBLANK margin" in h for h in hard))
+
 
 class TestKernelSlackMetric(unittest.TestCase):
     @unittest.skipUnless(ROM_PATH.exists(), "ROM not built")
@@ -238,6 +250,10 @@ class TestKernelSlackMetric(unittest.TestCase):
         self.assertEqual(m["kernel_slack"],
                          m["kernel_budget"] - m["kernel_worst"])
         self.assertEqual(m["kernel_slack"], 22)  # 76 - 54 (event line)
+        self.assertEqual(m["gameplay_scanlines"], 262)
+        self.assertGreater(m["vblank_gameplay_work"], m["vblank_menu_work"])
+        self.assertGreaterEqual(m["vblank_gameplay_margin"], 0)
+        self.assertTrue(m["vblank_worst_scenario"])
 
     def test_latest_report_documents_slack(self):
         self.assertTrue(LATEST.exists())
@@ -278,11 +294,9 @@ class TestKernelSlackMetric(unittest.TestCase):
     def test_history_migration_is_idempotent(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "history.csv"
-            header = ("rom_used,rom_available,ram_used,ram_available,"
-                      "scanlines,kernel_worst,kernel_best,kernel_budget,"
-                      "kernel_slack,vblank_timer,vblank_work,vblank_margin,"
-                      "overscan_loop")
-            path.write_text(header + "\n528,3568,3,125,262,56,44,76,20,44,,,\n")
+            header = ",".join(FIELDNAMES)
+            row = ",".join(["528"] + [""] * (len(FIELDNAMES) - 1))
+            path.write_text(header + "\n" + row + "\n")
             self.assertFalse(migrate_history(path))
 
 

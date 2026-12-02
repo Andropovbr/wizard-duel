@@ -43,13 +43,13 @@ VECTOR_RESET = 0xFFFC
 CYC = {
     0x18: 2, 0x38: 2, 0x78: 2, 0xD8: 2, 0xEA: 2, 0x48: 3, 0x68: 4, 0xAA: 2,
     0xA8: 2, 0x8A: 2, 0x98: 2, 0x9A: 2, 0xE8: 2, 0xC8: 2, 0xCA: 2, 0x88: 2,
-    0x0A: 2, 0x60: 6, 0x4C: 3, 0x20: 6,
+    0x0A: 2, 0x4A: 2, 0x60: 6, 0x4C: 3, 0x20: 6,
     0xA9: 2, 0xA0: 2, 0xA2: 2, 0x69: 2, 0xE9: 2, 0x29: 2, 0x49: 2, 0x05: 2, 0x09: 2, 0xC9: 2,
     0xE0: 2,
-    0xA5: 3, 0xAD: 4, 0xB9: 4, 0xB5: 4, 0xA4: 3, 0xAC: 4, 0xA6: 3, 0xAE: 4,
+    0xA5: 3, 0xAD: 4, 0xB9: 4, 0xBD: 4, 0xB5: 4, 0xA4: 3, 0xAC: 4, 0xBC: 4, 0xA6: 3, 0xAE: 4,
     0xB6: 4, 0xBE: 4,
     0x85: 3, 0x8D: 4, 0x99: 5, 0x95: 4, 0x84: 3, 0x86: 3,
-    0xC6: 5, 0xE6: 5, 0xC5: 3, 0xE5: 3, 0x65: 3, 0xE4: 3, 0x24: 3,
+    0xC6: 5, 0xE6: 5, 0xC5: 3, 0xE5: 3, 0x65: 3, 0x5D: 4, 0xE4: 3, 0x24: 3,
     0xD0: 2, 0xF0: 2, 0xB0: 2, 0x90: 2, 0x30: 2,
 }
 
@@ -255,6 +255,10 @@ class Cpu:
             self.c = (self.a >> 7) & 1
             self.a = (self.a << 1) & 0xFF
             self.set_nz(self.a)
+        elif op == 0x4A:    # LSR (accumulator)
+            self.c = self.a & 1
+            self.a = (self.a >> 1) & 0xFF
+            self.set_nz(self.a)
         elif op in (0xA9, 0xA0, 0xA2):      # LDA/LDY/LDX #imm
             v = self.imm()
             if op == 0xA9:
@@ -276,6 +280,13 @@ class Cpu:
         elif op == 0x49:                    # EOR #imm
             self.a ^= self.imm()
             self.set_nz(self.a)
+        elif op == 0x5D:                    # EOR abs,X
+            base = self.abs_addr()
+            addr = (base + self.x) & 0xFFFF
+            extra = 1 if (base & 0xFF) + self.x > 0xFF else 0
+            self.a ^= self.read(addr)
+            self.set_nz(self.a)
+            return extra
         elif op == 0x05:                    # ORA zp
             self.a |= self.read(self.zp_addr())
             self.set_nz(self.a)
@@ -286,27 +297,41 @@ class Cpu:
             self._cmp(self.a, self.imm())
         elif op == 0xE0:                    # CPX #imm
             self._cmp(self.x, self.imm())
-        elif op in (0xA5, 0xAD, 0xB9):      # LDA zp / abs / abs,Y
+        elif op in (0xA5, 0xAD, 0xB9, 0xBD):  # LDA zp / abs / abs,Y / abs,X
             if op == 0xA5:
                 addr = self.zp_addr()
                 extra = 0
             elif op == 0xAD:
                 addr = self.abs_addr()
                 extra = 0
-            else:
+            elif op == 0xB9:
                 base = self.abs_addr()
                 addr = (base + self.y) & 0xFFFF
                 extra = 1 if (base & 0xFF) + self.y > 0xFF else 0
+            else:
+                base = self.abs_addr()
+                addr = (base + self.x) & 0xFFFF
+                extra = 1 if (base & 0xFF) + self.x > 0xFF else 0
             self.a = self.read(addr)
             self.set_nz(self.a)
             return extra
         elif op == 0xB5:                    # LDA zp,X
             self.a = self.read(self.zpx_addr())
             self.set_nz(self.a)
-        elif op in (0xA4, 0xAC):            # LDY zp / abs
-            addr = self.zp_addr() if op == 0xA4 else self.abs_addr()
+        elif op in (0xA4, 0xAC, 0xBC):      # LDY zp / abs / abs,X
+            if op == 0xA4:
+                addr = self.zp_addr()
+                extra = 0
+            elif op == 0xAC:
+                addr = self.abs_addr()
+                extra = 0
+            else:
+                base = self.abs_addr()
+                addr = (base + self.x) & 0xFFFF
+                extra = 1 if (base & 0xFF) + self.x > 0xFF else 0
             self.y = self.read(addr)
             self.set_nz(self.y)
+            return extra
         elif op in (0xA6, 0xAE, 0xB6, 0xBE):  # LDX zp / abs / zp,Y / abs,Y
             if op == 0xA6:
                 addr = self.zp_addr()

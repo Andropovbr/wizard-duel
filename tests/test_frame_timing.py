@@ -294,5 +294,159 @@ class TestFrameStability(unittest.TestCase):
                              f"({cycles / 76:.0f} scanlines), expected 262")
 
 
+class TestGameplayFrameTiming(unittest.TestCase):
+    """Round 16A regression suite: every gameplay path must stay at 262
+    scanlines (19912 cycles) and finish VBLANK before TIM64T expiry."""
+
+    @classmethod
+    def setUpClass(cls):
+        require_build()
+        cls.rom = load_rom(ROM_PATH)
+        from common import parse_symbols
+        cls.sym = parse_symbols()
+        cls.sof = cls.sym["StartOfFrame"]
+        cls.wv = cls.sym["WaitVBlank"]
+
+    def _ram(self, name):
+        return self.sym[name] - 0x80
+
+    def _boot(self, mode_1p=False, game_mode=0):
+        cpu = Cpu(self.rom)
+        cpu.reset()
+        sw_2p = C["COLOR_BW_BIT"] | C["SELECT_BIT"] | C["RESET_BIT"]
+        sw_1p = C["SELECT_BIT"] | C["RESET_BIT"]
+        cpu.riot[2] = sw_1p if mode_1p else sw_2p
+        cpu.riot[0] = 0xFF
+        cpu.inpt[4] = 0xFF
+        cpu.inpt[5] = 0xFF
+        for _ in range(3):
+            self._run_measured_frame(cpu)
+        cpu.ram[self._ram("game_mode")] = game_mode
+        return cpu
+
+    def _run_measured_frame(self, cpu):
+        start = cpu.cycles
+        at_sof = cpu.pc == self.sof
+        count = 0
+        tim_at = None
+        wv_work = 0
+        prev_pc = cpu.pc
+        prev_timer = cpu.timer
+        while True:
+            before = prev_pc
+            cpu.step()
+            prev_pc = cpu.pc
+            if tim_at is None and cpu.timer > prev_timer + 1000:
+                tim_at = cpu.cycles
+            prev_timer = cpu.timer
+            if tim_at is not None and before == self.wv and wv_work == 0:
+                wv_work = cpu.cycles - tim_at
+            if cpu.pc == self.sof:
+                count += 1
+                if (at_sof and count == 1) or count == 2:
+                    return cpu.cycles - start, wv_work
+
+    def _assert_262_and_margin(self, cpu, label):
+        cycles, vb_work = self._run_measured_frame(cpu)
+        self.assertEqual(
+            cycles, 19912,
+            f"{label}: ran {cycles} cycles ({cycles / 76:.2f} scanlines), expected 262"
+        )
+        expiry = (C["VBLANK_TIMER_VALUE"] - 1) * 64
+        self.assertLessEqual(
+            vb_work, expiry,
+            f"{label}: VBLANK work {vb_work} exceeded TIM64T expiry {expiry}"
+        )
+
+    def test_menu_stays_262_scanlines(self):
+        cpu = self._boot(mode_1p=False, game_mode=0)
+        cpu.ram[self._ram("game_state")] = 0
+        for i in range(6):
+            self._assert_262_and_margin(cpu, f"menu frame {i}")
+
+    def test_2p_simultaneous_move_and_fire_repro_stays_262(self):
+        """Reproduces the pre-fix 263-scanline failure: both players moving,
+        both missiles active/spawning around rows 81/82/88/89/91."""
+        cpu = self._boot(mode_1p=False, game_mode=0)
+        cpu.ram[self._ram("game_state")] = 1
+        cpu.ram[self._ram("P0Y")] = 82
+        cpu.ram[self._ram("P1Y")] = 83
+        cpu.ram[self._ram("ball_y")] = 90
+        cpu.ram[self._ram("ball_hits")] = 7
+        cpu.ram[self._ram("ball_dx")] = C["DIR_LEFT"]
+        cpu.ram[self._ram("ball_subx")] = 0x80
+        for i in range(16):
+            cpu.riot[0] = (~(C["JOY1_UP"] | C["JOY2_UP"])) & 0xFF
+            press = (i % 2 == 0)
+            cpu.inpt[4] = 0x00 if press else 0xFF
+            cpu.inpt[5] = 0x00 if press else 0xFF
+            cpu.ram[self._ram("p0_hp")] = C["PLAYER_START_HP"]
+            cpu.ram[self._ram("p1_hp")] = C["PLAYER_START_HP"]
+            self._assert_262_and_margin(cpu, f"2p_move_fire frame {i}")
+
+    def test_buildevents_worst_case_clusters_and_high_x_stay_262(self):
+        """Exercises worst-case BuildEvents clustering/swaps and high-X PosObject."""
+        configs = [
+            (0, 5, 5, 5, 1, 1, 50, 100),
+            (10, 11, 9, 10, 11, 11, 50, 100),
+            (81, 82, 91, 150, 88, 89, 150, 150),
+            (82, 83, 84, 14, 82, 83, 18, 10),
+            (150, 152, 154, 158, 151, 153, 154, 140),
+        ]
+        for idx, (p0, p1, by, bx, m0y, m1y, m0x, m1x) in enumerate(configs):
+            cpu = self._boot(mode_1p=False, game_mode=0)
+            cpu.ram[self._ram("game_state")] = 1
+            cpu.ram[self._ram("P0Y")] = p0
+            cpu.ram[self._ram("P1Y")] = p1
+            cpu.ram[self._ram("ball_y")] = by
+            cpu.ram[self._ram("ball_x")] = bx
+            cpu.ram[self._ram("m_active")] = 3
+            cpu.ram[self._ram("m0_y")] = m0y
+            cpu.ram[self._ram("m1_y")] = m1y
+            cpu.ram[self._ram("m0_x")] = m0x
+            cpu.ram[self._ram("m1_x")] = m1x
+            cpu.riot[0] = (~(C["JOY1_DOWN"] | C["JOY2_DOWN"])) & 0xFF
+            self._assert_262_and_margin(cpu, f"cluster_config_{idx}")
+
+    def test_duel_and_score_modes_1p_and_2p_across_speeds_and_positions(self):
+        """Sweeps DUEL/SCORE, 1P/2P, ball_hits speeds (0..12), rebounds,
+        goals, KOs, and ResetRally frames."""
+        for mode_1p in (False, True):
+            for game_mode in (0, 1):
+                for hits in (0, 3, 6, 9, 12):
+                    cpu = self._boot(mode_1p=mode_1p, game_mode=game_mode)
+                    cpu.ram[self._ram("game_state")] = 1
+                    cpu.ram[self._ram("ball_hits")] = hits
+                    cpu.ram[self._ram("P0Y")] = 40
+                    cpu.ram[self._ram("P1Y")] = 120
+                    cpu.ram[self._ram("ball_y")] = 70
+                    cpu.ram[self._ram("m_active")] = 3
+                    cpu.ram[self._ram("m0_x")] = 60
+                    cpu.ram[self._ram("m0_y")] = 47
+                    cpu.ram[self._ram("m1_x")] = 90
+                    cpu.ram[self._ram("m1_y")] = 127
+                    for f in range(6):
+                        cpu.riot[0] = (~(C["JOY1_UP"] | C["JOY2_DOWN"])) & 0xFF
+                        if f == 2:
+                            cpu.cxp0fb = 0x40
+                        if f == 3:
+                            cpu.cxp1fb = 0x40
+                        if f == 4 and game_mode == 1:
+                            # Trigger KO + deferred ResetRally on frame 5
+                            cpu.ram[self._ram("p1_hp")] = 1
+                            cpu.cxm0p = 0x80
+                        self._assert_262_and_margin(
+                            cpu, f"1p={mode_1p} gm={game_mode} hits={hits} f={f}"
+                        )
+                if game_mode == 1:
+                    # Goal + immediate ResetRally in VBLANK
+                    cpu = self._boot(mode_1p=mode_1p, game_mode=1)
+                    cpu.ram[self._ram("game_state")] = 1
+                    cpu.ram[self._ram("ball_x")] = C["BALL_X_MAX"]
+                    cpu.ram[self._ram("ball_dx")] = C["DIR_RIGHT"]
+                    cpu.ram[self._ram("m_active")] = 3
+                    self._assert_262_and_margin(cpu, f"1p={mode_1p} score_goal")
+
+
 if __name__ == "__main__":
     unittest.main()
