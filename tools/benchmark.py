@@ -224,6 +224,26 @@ def measure_vblank_profiles(sym, c):
         cpu.ram[ram("m1_y")] = 89
         cpu.riot[0] = (~(c["JOY1_UP"] | c["JOY2_UP"])) & 0xFF
 
+    def setup_2p_high_x_steep(cpu, f):
+        cpu.ram[ram("game_state")] = 1
+        cpu.ram[ram("game_mode")] = 0
+        cpu.ram[ram("p0_hp")] = c["PLAYER_START_HP"]
+        cpu.ram[ram("p1_hp")] = c["PLAYER_START_HP"]
+        cpu.ram[ram("P0Y")] = 81
+        cpu.ram[ram("P1Y")] = 82
+        cpu.ram[ram("ball_y")] = 89
+        cpu.ram[ram("ball_x")] = 150
+        cpu.ram[ram("ball_dx")] = c["DIR_RIGHT"]
+        cpu.ram[ram("ball_dy")] = c["DIR_DOWN"]
+        cpu.ram[ram("ball_slope")] = c.get("SLOPE_STEEP", 2)
+        cpu.ram[ram("ball_suby")] = 0x80
+        cpu.ram[ram("m_active")] = 3
+        cpu.ram[ram("m0_x")] = 150
+        cpu.ram[ram("m0_y")] = 88
+        cpu.ram[ram("m1_x")] = 150
+        cpu.ram[ram("m1_y")] = 89
+        cpu.riot[0] = (~(c["JOY1_UP"] | c["JOY2_UP"])) & 0xFF
+
     def setup_1p_ai_decision(cpu, f):
         cpu.ram[ram("game_state")] = 1
         cpu.ram[ram("game_mode")] = 1
@@ -231,7 +251,10 @@ def measure_vblank_profiles(sym, c):
         cpu.ram[ram("p1_hp")] = c["PLAYER_START_HP"]
         cpu.ram[ram("ai_timer")] = 3  # decision frame on next INC
         cpu.ram[ram("ball_dx")] = c["DIR_RIGHT"]
-        cpu.ram[ram("ball_y")] = 40
+        cpu.ram[ram("ball_x")] = c.get("AI_PREDICT_X_MIN", 72)
+        cpu.ram[ram("ball_y")] = 170
+        cpu.ram[ram("ball_dy")] = c["DIR_DOWN"]
+        cpu.ram[ram("ball_slope")] = c.get("SLOPE_STEEP", 2)
         cpu.ram[ram("m_active")] = 3
         cpu.ram[ram("m0_x")] = 40
         cpu.ram[ram("m0_y")] = 88
@@ -270,6 +293,7 @@ def measure_vblank_profiles(sym, c):
         ("2p_move_2missiles", sw_2p, setup_2p_move_2missiles, 4),
         ("2p_buildevents_stress", sw_2p, setup_2p_buildevents_stress, 2),
         ("2p_high_x_2missiles", sw_2p, setup_2p_high_x, 2),
+        ("2p_high_x_steep_2missiles", sw_2p, setup_2p_high_x_steep, 2),
         ("1p_ai_decision", sw_1p, setup_1p_ai_decision, 4),
         ("score_ko_rebound", sw_2p, setup_score_ko_rebound, 2),
         ("score_goal_reset", sw_2p, setup_score_goal, 2),

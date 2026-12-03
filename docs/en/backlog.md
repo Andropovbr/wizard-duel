@@ -10,7 +10,7 @@ timing, and gameplay balance before implementation.
 ## 1. Extreme Paddle Rebounds (5-Zone Contact Expansion)
 
 **Logged in:** Round 17 (Paddle Speed Balancing)  
-**Status:** Proposed / Backlog (not implemented)
+**Status:** Implemented in Round 19B (`3/4/5/4/3` zones, `SLOPE_STEEP = 2` at `1.50:1`; see [extreme-rebounds-study.md](extreme-rebounds-study.md))
 
 ### Motivation
 

@@ -45,6 +45,7 @@ DIR_DOWN = C["DIR_DOWN"]                         # 1
 DIR_UP = C["DIR_UP"]                             # 255
 SLOPE_DIAG = C["SLOPE_DIAG"]                     # 0
 SLOPE_FLAT = C["SLOPE_FLAT"]                     # 1
+SLOPE_STEEP = C["SLOPE_STEEP"]                   # 2
 JOY1_UP = C["JOY1_UP"]                           # 0x10
 JOY1_DOWN = C["JOY1_DOWN"]                       # 0x20
 JOY2_UP = C["JOY2_UP"]                           # 0x01
@@ -57,11 +58,16 @@ SWCHB_1P = SELECT_BIT | RESET_BIT                # 0x03
 
 
 def _ref_predict(bx, by, dy, slope):
-    """Reference closed-form formula from Round 18A study."""
+    """Reference closed-form formula (extended to 3 slopes in Round 19B)."""
     if bx < AI_PREDICT_X_MIN:
         return by
     dx = max(0, P1_INTERCEPT_X - bx)
-    dy_tot = dx if slope == SLOPE_DIAG else (dx >> 2)
+    if slope == SLOPE_DIAG:
+        dy_tot = dx
+    elif slope == SLOPE_FLAT:
+        dy_tot = dx >> 2
+    else:
+        dy_tot = dx + (dx >> 1)
     if dy == DIR_DOWN:
         s = by + dy_tot
         if s > BALL_Y_MAX:
@@ -299,13 +305,14 @@ class TestPredictBallYDirect(unittest.TestCase):
         for bx in (0, 40, 71, 72, 85, 105, 125, 137, 138, 150):
             for by in range(0, BALL_Y_MAX + 1, 13):
                 for dy in (DIR_UP, DIR_DOWN):
-                    for slope in (SLOPE_DIAG, SLOPE_FLAT):
+                    for slope in (SLOPE_DIAG, SLOPE_FLAT, SLOPE_STEEP):
                         res = self.runner.call(bx, by, dy, slope)
                         exp = _ref_predict(bx, by, dy, slope)
                         self.assertEqual(res["a"], exp,
                                          f"bx={bx} by={by} dy={dy} sl={slope}")
                         self.assertTrue(BALL_Y_MIN <= res["a"] <= BALL_Y_MAX)
-                        self.assertLessEqual(res["cycles"], 60)
+                        # Round 19B 3-slope PredictBallY budget is 17..71 cycles
+                        self.assertLessEqual(res["cycles"], 71)
 
 
 class TestAIBehaviorAndConstraints(unittest.TestCase):
