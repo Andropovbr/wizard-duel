@@ -194,12 +194,14 @@ class TestPaddleZonesAndSymmetry(unittest.TestCase):
         return s
 
     def test_p0_top_center_bottom_zones(self):
-        # Top (u=2): diagonal up regardless of incoming dy=DOWN
-        s = self._trigger_rebound("P0", py=80, target_u=2, incoming_dy=DIR_DOWN)
-        self.assertEqual(s["ball_dx"], DIR_RIGHT)
-        self.assertEqual(s["ball_dy"], DIR_UP)
-        self.assertEqual(s["ball_slope"], SLOPE_DIAG)
+        sl_steep = C["SLOPE_STEEP"]
+        # Extreme top (u=1 -> SLOPE_STEEP) & intermediate top (u=4 -> SLOPE_DIAG)
+        s = self._trigger_rebound("P0", py=80, target_u=1, incoming_dy=DIR_DOWN)
+        self.assertEqual((s["ball_dx"], s["ball_dy"], s["ball_slope"]), (DIR_RIGHT, DIR_UP, sl_steep))
         self.assertEqual(s["ball_hits"], 1)
+
+        s = self._trigger_rebound("P0", py=80, target_u=4, incoming_dy=DIR_DOWN)
+        self.assertEqual((s["ball_dx"], s["ball_dy"], s["ball_slope"]), (DIR_RIGHT, DIR_UP, SLOPE_DIAG))
 
         # Center (u=9): flat, preserves incoming dy (test both UP and DOWN)
         for inc_dy in (DIR_UP, DIR_DOWN):
@@ -209,17 +211,20 @@ class TestPaddleZonesAndSymmetry(unittest.TestCase):
             self.assertEqual(s["ball_slope"], SLOPE_FLAT)
             self.assertEqual(s["ball_suby"], 0)
 
-        # Bottom (u=16): diagonal down regardless of incoming dy=UP
-        s = self._trigger_rebound("P0", py=80, target_u=16, incoming_dy=DIR_UP)
-        self.assertEqual(s["ball_dx"], DIR_RIGHT)
-        self.assertEqual(s["ball_dy"], DIR_DOWN)
-        self.assertEqual(s["ball_slope"], SLOPE_DIAG)
+        # Intermediate bottom (u=14 -> SLOPE_DIAG) & extreme bottom (u=17 -> SLOPE_STEEP)
+        s = self._trigger_rebound("P0", py=80, target_u=14, incoming_dy=DIR_UP)
+        self.assertEqual((s["ball_dx"], s["ball_dy"], s["ball_slope"]), (DIR_RIGHT, DIR_DOWN, SLOPE_DIAG))
+
+        s = self._trigger_rebound("P0", py=80, target_u=17, incoming_dy=DIR_UP)
+        self.assertEqual((s["ball_dx"], s["ball_dy"], s["ball_slope"]), (DIR_RIGHT, DIR_DOWN, sl_steep))
 
     def test_p1_top_center_bottom_zones(self):
-        s = self._trigger_rebound("P1", py=80, target_u=2, incoming_dy=DIR_DOWN)
-        self.assertEqual(s["ball_dx"], DIR_LEFT)
-        self.assertEqual(s["ball_dy"], DIR_UP)
-        self.assertEqual(s["ball_slope"], SLOPE_DIAG)
+        sl_steep = C["SLOPE_STEEP"]
+        s = self._trigger_rebound("P1", py=80, target_u=1, incoming_dy=DIR_DOWN)
+        self.assertEqual((s["ball_dx"], s["ball_dy"], s["ball_slope"]), (DIR_LEFT, DIR_UP, sl_steep))
+
+        s = self._trigger_rebound("P1", py=80, target_u=4, incoming_dy=DIR_DOWN)
+        self.assertEqual((s["ball_dx"], s["ball_dy"], s["ball_slope"]), (DIR_LEFT, DIR_UP, SLOPE_DIAG))
 
         for inc_dy in (DIR_UP, DIR_DOWN):
             s = self._trigger_rebound("P1", py=80, target_u=9, incoming_dy=inc_dy)
@@ -227,41 +232,48 @@ class TestPaddleZonesAndSymmetry(unittest.TestCase):
             self.assertEqual(s["ball_dy"], inc_dy)
             self.assertEqual(s["ball_slope"], SLOPE_FLAT)
 
-        s = self._trigger_rebound("P1", py=80, target_u=16, incoming_dy=DIR_UP)
-        self.assertEqual(s["ball_dx"], DIR_LEFT)
-        self.assertEqual(s["ball_dy"], DIR_DOWN)
-        self.assertEqual(s["ball_slope"], SLOPE_DIAG)
+        s = self._trigger_rebound("P1", py=80, target_u=14, incoming_dy=DIR_UP)
+        self.assertEqual((s["ball_dx"], s["ball_dy"], s["ball_slope"]), (DIR_LEFT, DIR_DOWN, SLOPE_DIAG))
+
+        s = self._trigger_rebound("P1", py=80, target_u=17, incoming_dy=DIR_UP)
+        self.assertEqual((s["ball_dx"], s["ball_dy"], s["ball_slope"]), (DIR_LEFT, DIR_DOWN, sl_steep))
 
     def test_exact_p0_p1_symmetry_across_all_u_0_to_18(self):
+        sl_steep = C["SLOPE_STEEP"]
         for u in range(0, 19):
             for inc_dy in (DIR_UP, DIR_DOWN):
                 s0 = self._trigger_rebound("P0", py=70, target_u=u, incoming_dy=inc_dy)
                 s1 = self._trigger_rebound("P1", py=70, target_u=u, incoming_dy=inc_dy)
                 self.assertEqual(s0["ball_dy"], s1["ball_dy"], f"dy mismatch at u={u}")
                 self.assertEqual(s0["ball_slope"], s1["ball_slope"], f"slope mismatch at u={u}")
-                if u <= 5:
+                if u <= 2:
+                    self.assertEqual((s0["ball_dy"], s0["ball_slope"]), (DIR_UP, sl_steep))
+                elif u <= 6:
                     self.assertEqual((s0["ball_dy"], s0["ball_slope"]), (DIR_UP, SLOPE_DIAG))
-                elif u <= 12:
+                elif u <= 11:
                     self.assertEqual((s0["ball_dy"], s0["ball_slope"]), (inc_dy, SLOPE_FLAT))
-                else:
+                elif u <= 15:
                     self.assertEqual((s0["ball_dy"], s0["ball_slope"]), (DIR_DOWN, SLOPE_DIAG))
+                else:
+                    self.assertEqual((s0["ball_dy"], s0["ball_slope"]), (DIR_DOWN, sl_steep))
 
     def test_out_of_range_u_clamps_safely_without_signed_overflow(self):
-        # Far above paddle (ball_y=0, py=166 -> u = -165 -> clamps to 0 -> UP/DIAG)
+        sl_steep = C["SLOPE_STEEP"]
+        # Far above paddle (ball_y=0, py=166 -> u = -165 -> clamps to 0 -> UP/STEEP)
         h = DirectionalHarness()
         h.set_paddles(p0_y=PLAYER_Y_MAX, p1_y=PLAYER_Y_MAX)
         h.set_ball(x=80, y=1, dx=DIR_LEFT, dy=DIR_UP, slope=SLOPE_DIAG)
         h.set_collisions(ball_p0=True)
         h.run_frame()
-        self.assertEqual((h.state()["ball_dy"], h.state()["ball_slope"]), (DIR_UP, SLOPE_DIAG))
+        self.assertEqual((h.state()["ball_dy"], h.state()["ball_slope"]), (DIR_UP, sl_steep))
 
-        # Far below paddle (ball_y=183, py=0 -> u = 184 (>127!) -> clamps to 18 -> DOWN/DIAG)
+        # Far below paddle (ball_y=183, py=0 -> u = 184 (>127!) -> clamps to 18 -> DOWN/STEEP)
         h = DirectionalHarness()
         h.set_paddles(p0_y=PLAYER_Y_MIN, p1_y=PLAYER_Y_MIN)
         h.set_ball(x=80, y=182, dx=DIR_RIGHT, dy=DIR_DOWN, slope=SLOPE_DIAG)
         h.set_collisions(ball_p1=True)
         h.run_frame()
-        self.assertEqual((h.state()["ball_dy"], h.state()["ball_slope"]), (DIR_DOWN, SLOPE_DIAG))
+        self.assertEqual((h.state()["ball_dy"], h.state()["ball_slope"]), (DIR_DOWN, sl_steep))
 
 
 class TestTrajectoriesAndFractionalSpeed(unittest.TestCase):
@@ -394,15 +406,16 @@ class TestContactIntegrityAndFullTrajectories(unittest.TestCase):
     rally resets, DUEL/SCORE, 1P/2P full trajectories, timing & PositionBall."""
 
     def test_persistent_and_wrong_side_contacts_do_not_retrigger_trajectory(self):
+        sl_steep = C["SLOPE_STEEP"]
         h = DirectionalHarness()
         h.set_paddles(p0_y=80, p1_y=80)
-        # Valid hit on P1 top zone -> UP + DIAG, hits=1
+        # Valid hit on P1 extreme top zone (u=2) -> UP + STEEP, hits=1
         h.set_ball(x=80, y=80, dx=DIR_RIGHT, dy=DIR_DOWN, hits=0, slope=SLOPE_FLAT)
         h.set_collisions(ball_p1=True)
         h.run_frame()
         self.assertEqual(h.state()["ball_dx"], DIR_LEFT)
         self.assertEqual(h.state()["ball_dy"], DIR_UP)
-        self.assertEqual(h.state()["ball_slope"], SLOPE_DIAG)
+        self.assertEqual(h.state()["ball_slope"], sl_steep)
         self.assertEqual(h.state()["ball_hits"], 1)
 
         # Persistent contacts over bottom/center of P1 while moving LEFT must NOT change slope/dy/hits
@@ -413,7 +426,7 @@ class TestContactIntegrityAndFullTrajectories(unittest.TestCase):
             s = h.state()
             self.assertEqual(s["ball_dx"], DIR_LEFT)
             self.assertEqual(s["ball_dy"], DIR_UP)
-            self.assertEqual(s["ball_slope"], SLOPE_DIAG)
+            self.assertEqual(s["ball_slope"], sl_steep)
             self.assertEqual(s["ball_hits"], 1)
 
         # Wrong-side contact on P0 while moving RIGHT must NOT change slope/dy/hits
@@ -427,12 +440,15 @@ class TestContactIntegrityAndFullTrajectories(unittest.TestCase):
         self.assertEqual(s["ball_hits"], 4)
 
     def test_no_missed_paddle_collisions_across_speeds_and_zones(self):
+        sl_steep = C["SLOPE_STEEP"]
         for hits in (0, 6, 12):
             for slope in (SLOPE_DIAG, SLOPE_FLAT):
                 for target_u, exp_slope, exp_dy in (
-                    (2, SLOPE_DIAG, DIR_UP),
+                    (1, sl_steep, DIR_UP),
+                    (4, SLOPE_DIAG, DIR_UP),
                     (9, SLOPE_FLAT, DIR_DOWN),
-                    (15, SLOPE_DIAG, DIR_DOWN),
+                    (14, SLOPE_DIAG, DIR_DOWN),
+                    (17, sl_steep, DIR_DOWN),
                 ):
                     h = DirectionalHarness(game_mode=1)  # SCORE: tunneling would score!
                     py = 80

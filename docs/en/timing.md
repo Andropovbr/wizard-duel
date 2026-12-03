@@ -409,3 +409,21 @@ all rebound/no-rebound and DUEL/SCORE/KO combinations:
   run before `PositionPlayers`'s initial `STA WSYNC`, so `vblank_gameplay_work`
   remains unchanged at `4566` cycles (`+298` cycles margin) and the visible
   kernel remains untouched at `54 / 76` cycles (slack `22`).
+
+### Round 19B: five-zone extreme rebounds (`SLOPE_STEEP = 2`, `1.5:1`)
+
+Round 19B expands paddle classification from 3 to 5 zones (`3/4/5/4/3`) via
+`zoneSlopeTbl` (`19 B` in page `$F5xx`), generalizes `UpdateBall` to `1..3`
+scanline steps with mirror reflection, and extends `PredictBallY` (`$F592..$F5DB`,
+same `$F5xx` page) with `dy = dx + (dx >> 1)`.
+
+* **Overscan:** `LDA zoneSlopeTbl,X` adds `+2` cycles on valid rebounds, moving
+  the heaviest path (`SCORE_KO + rebound`) from `K+439` to `K+441`, still `15`
+  cycles below `K+456` with `OVERSCAN_LOOP_COUNT = 4` unchanged (`10` scanlines).
+* **VBLANK:** On standard `SLOPE_DIAG` / `SLOPE_FLAT` frames, `2p_high_x_2missiles`
+  remains `4566` cycles (`+298` margin). Adding a new worst-case benchmark
+  scenario combining high-X `PosObject`, row clustering, 2 active missiles, and
+  `SLOPE_STEEP` (`2p_high_x_steep_2missiles`) measures **`4666` cycles**,
+  leaving **`+198` cycles** of effective VBLANK margin before `TIM64T` expiry.
+  In 1P mode, `PredictBallY` (`17..71` cycles) leaves `~979..1013` cycles of
+  VBLANK margin. All paths remain strictly `262` scanlines (`19912` cycles).

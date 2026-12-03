@@ -35,17 +35,18 @@ Features:
   (`ball_subx`) in `UpdateBall` across five tiers from 1.00 to 2.00 px/frame
   using 1/2 px/frame steps clamped to `[BALL_X_MIN, BALL_X_MAX]`; speed resets
   on `InitGame` and `ResetRally` (goal or KO in SCORE).
-* directional ball rebounds (Round 16B): valid paddle contacts compute vertical
-  offset `u = clamp((ball_y + 1) - paddle_y, 0, 18)` in `ApplyBallRebound`
-  (Overscan) and select one of three deterministic trajectories via `zoneTbl`
-  (`ball_slope`, `ball_suby`, `ball_dy`): top (`0..5`) sends the ball diagonally
-  up (`SLOPE_DIAG`, 1.00:1 coupled to horizontal speed), center (`6..12`) sends
-  it quasi-horizontally (`SLOPE_FLAT`, 0.25:1 via `ball_suby` +
-  `ballFracFlatTbl`, preserving the incoming vertical sign), and bottom
-  (`13..18`) sends it diagonally down (`SLOPE_DIAG`). Top and bottom wall
-  bounces use exact mirror reflection at `BALL_Y_MIN` (`0`) and `BALL_Y_MAX`
-  (`183`) for both 1- and 2-scanline steps; trajectory resets on `InitGame` and
-  `ResetRally`.
+* directional & extreme 5-zone ball rebounds (Round 16B, expanded Round 19B):
+  valid paddle contacts compute `u = clamp((ball_y + 1) - paddle_y, 0, 18)` in
+  `ApplyBallRebound` (Overscan) and select one of five symmetrical trajectories
+  (`3/4/5/4/3`) via `zoneTbl` and `zoneSlopeTbl` (`ball_slope`, `ball_suby`,
+  `ball_dy`): extreme top (`0..2`) sends the ball steeply up (`SLOPE_STEEP`,
+  `1.50:1`), intermediate top (`3..6`) diagonally up (`SLOPE_DIAG`, `1.00:1`),
+  center (`7..11`) quasi-horizontally (`SLOPE_FLAT`, `0.25:1`, preserving the
+  incoming vertical sign), intermediate bottom (`12..15`) diagonally down
+  (`SLOPE_DIAG`, `1.00:1`), and extreme bottom (`16..18`) steeply down
+  (`SLOPE_STEEP`, `1.50:1`). Top and bottom wall bounces use exact mirror
+  reflection at `BALL_Y_MIN` (`0`) and `BALL_Y_MAX` (`183`) for `1..3`-scanline
+  steps; trajectory resets on `InitGame` and `ResetRally`.
 * balanced paddle vertical speed (Round 17): `UpdatePlayers` and `UpdateAI`
   share a deterministic `1.5` scanlines/frame average by alternating `1` and `2`
   scanlines on odd/even gameplay frames (`[1, 2, 1, 2]`) driven by bit 0 of
@@ -53,15 +54,16 @@ Features:
   `evRow`). P0, P1 (2P), and P1 (1P AI) share identical speed and safe clamping
   within `[PLAYER_Y_MIN (0), PLAYER_Y_MAX (166)]` with immediate joystick
   response and zero drift on release.
-* AI geometric interception prediction (Round 18B): when the ball approaches P1
-  (`ball_dx == DIR_RIGHT`), `UpdateAI` calls `PredictBallY` (placed in the
-  `$F583..$F5FF` `ALIGN 256` slack, +0 B ROM, +0 B RAM). While `ball_x <
-  AI_PREDICT_X_MIN` (`72`), P1 tracks `ball_y` reactively; once `ball_x >= 72`,
-  P1 predicts the exact interception row at `AI_P1_INTERCEPT_X` (`138`) using
-  `dy = dx` (`SLOPE_DIAG`) or `dy = dx >> 2` (`SLOPE_FLAT`) with exact single-
-  bounce mirror reflection off `BALL_Y_MIN` (`0`) and `BALL_Y_MAX` (`183`). The
-  4-frame reaction cadence, `1.5` sl/f cap, `AI_DEADZONE`, return-to-center on
-  `DIR_LEFT`, and fire suppression remain unchanged.
+* AI geometric interception prediction (Round 18B, extended Round 19B): when the
+  ball approaches P1 (`ball_dx == DIR_RIGHT`), `UpdateAI` calls `PredictBallY`
+  (placed in the `$F592..$F5FF` `ALIGN 256` slack, +0 B ROM, +0 B RAM). While
+  `ball_x < AI_PREDICT_X_MIN` (`72`), P1 tracks `ball_y` reactively; once
+  `ball_x >= 72`, P1 predicts the exact interception row at `AI_P1_INTERCEPT_X`
+  (`138`) across all three slopes (`dy = dx` for `SLOPE_DIAG`, `dy = dx >> 2`
+  for `SLOPE_FLAT`, and `dy = dx + (dx >> 1)` for `SLOPE_STEEP`) with exact
+  single-bounce mirror reflection off `BALL_Y_MIN` (`0`) and `BALL_Y_MAX`
+  (`183`). The 4-frame reaction cadence, `1.5` sl/f cap, `AI_DEADZONE`, return-
+  to-center on `DIR_LEFT`, and fire suppression remain unchanged.
 
 There is intentionally no magic system, offensive AI, or HUD yet; the gameplay
 rules are expected to evolve in later rounds without requiring architectural

@@ -575,17 +575,24 @@ AI_PREDICT_X_MIN        = 72          ; horizontal threshold to activate predict
 BALL_HITS_MAX           = 12          ; rebound cap (level 4 max speed)
 
 ; ---------------------------------------------------------------------------
-; Directional ball rebound constants (Round 16B)
+; Directional & extreme ball rebound constants (Round 16B, expanded Round 19B)
 ; ---------------------------------------------------------------------------
-; Three paddle-zone trajectories computed from u = clamp((ball_y+1)-paddle_y, 0, 18):
-;   0..5   -> top zone:    DIR_UP   + SLOPE_DIAG (~1.00:1 vertical/horizontal)
-;   6..12  -> center zone: keep dy  + SLOPE_FLAT (~0.25:1 vertical/horizontal)
-;   13..18 -> bottom zone: DIR_DOWN + SLOPE_DIAG (~1.00:1 vertical/horizontal)
-SLOPE_DIAG              = 0           ; ~1.00 * vx (1..2 scanlines/frame)
-SLOPE_FLAT              = 1           ; ~0.25 * vx (0..1 scanline/frame)
+; Five symmetrical paddle-zone trajectories (3/4/5/4/3) computed from
+; u = clamp((ball_y + 1) - paddle_y, 0, 18):
+;   0..2   -> extreme top:       DIR_UP   + SLOPE_STEEP (1.50:1 vertical/horizontal)
+;   3..6   -> intermediate top:  DIR_UP   + SLOPE_DIAG  (1.00:1 vertical/horizontal)
+;   7..11  -> center:            keep dy  + SLOPE_FLAT  (0.25:1 vertical/horizontal)
+;   12..15 -> intermediate bot:  DIR_DOWN + SLOPE_DIAG  (1.00:1 vertical/horizontal)
+;   16..18 -> extreme bottom:    DIR_DOWN + SLOPE_STEEP (1.50:1 vertical/horizontal)
+SLOPE_DIAG              = 0           ; 1.00 * vx (1..2 scanlines/frame)
+SLOPE_FLAT              = 1           ; 0.25 * vx (0..1 scanline/frame)
+SLOPE_STEEP             = 2           ; 1.50 * vx (1..3 scanlines/frame)
 ZONE_U_MAX              = 18          ; max clamped relative offset (0..18)
-ZONE_TOP_MAX            = 5           ; 0..5   = top diagonal up
-ZONE_CENTER_MAX         = 12          ; 6..12  = center quasi-horizontal
+ZONE_EXT_TOP_MAX        = 2           ; 0..2   = extreme top (1.5:1 up)
+ZONE_TOP_MAX            = 6           ; 3..6   = intermediate top (1.0:1 up)
+ZONE_CENTER_MAX         = 11          ; 7..11  = center (0.25:1, keep dy)
+ZONE_MID_BOT_MAX        = 15          ; 12..15 = intermediate bottom (1.0:1 down)
+                                      ; 16..18 = extreme bottom (1.5:1 down)
 
 
 

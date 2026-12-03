@@ -435,3 +435,23 @@ ciclos) em todas as combinações de rebote/sem-rebote e DUEL/SCORE/KO:
   `PositionPlayers`, portanto `vblank_gameplay_work` permanece inalterado em
   `4566` ciclos (margem `+298` ciclos) e o kernel visível continua intocado em
   `54 / 76` ciclos (folga `22`).
+
+### Rodada 19B: rebatidas extremas em cinco zonas (`SLOPE_STEEP = 2`, `1,5:1`)
+
+A Rodada 19B expande a classificação do paddle de 3 para 5 zonas (`3/4/5/4/3`)
+via `zoneSlopeTbl` (`19 B` na página `$F5xx`), generaliza `UpdateBall` para
+passos de `1..3` scanlines com reflexão espelhada e estende `PredictBallY`
+(`$F592..$F5DB`, mesma página `$F5xx`) com `dy = dx + (dx >> 1)`.
+
+* **Overscan:** `LDA zoneSlopeTbl,X` adiciona `+2` ciclos em rebatidas válidas,
+  movendo o caminho mais pesado (`SCORE_KO + rebound`) de `K+439` para `K+441`,
+  ainda `15` ciclos abaixo de `K+456` com `OVERSCAN_LOOP_COUNT = 4` inalterado
+  (`10` scanlines).
+* **VBLANK:** Em quadros `SLOPE_DIAG` / `SLOPE_FLAT`, `2p_high_x_2missiles`
+  permanece em `4566` ciclos (margem `+298`). O novo cenário de pior caso no
+  benchmark combinando `PosObject` em X alto, empilhamento de linhas, 2 mísseis
+  ativos e `SLOPE_STEEP` (`2p_high_x_steep_2missiles`) mede **`4666` ciclos**,
+  preservando **`+198` ciclos** de margem efetiva antes da expiração do
+  `TIM64T`. Em 1P, `PredictBallY` (`17..71` ciclos) mantém `~979..1013` ciclos
+  de margem no VBLANK. Todos os caminhos permanecem em exatas `262` scanlines
+  (`19912` ciclos).

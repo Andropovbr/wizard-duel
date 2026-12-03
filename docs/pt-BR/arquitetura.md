@@ -36,17 +36,19 @@ Funcionalidades:
   (`ball_subx`) em `UpdateBall` por cinco faixas de 1,00 a 2,00 px/frame usando
   passos de 1 ou 2 px/frame com clamping em `[BALL_X_MIN, BALL_X_MAX]`; a
   velocidade é restaurada em `InitGame` e `ResetRally` (gol ou KO no SCORE).
-* rebatidas direcionais da bola (Rodada 16B): contatos válidos no paddle
-  calculam o deslocamento vertical `u = clamp((ball_y + 1) - paddle_y, 0, 18)`
-  em `ApplyBallRebound` (Overscan) e selecionam uma de três trajetórias
-  determinísticas via `zoneTbl` (`ball_slope`, `ball_suby`, `ball_dy`): topo
-  (`0..5`) envia a bola em diagonal para cima (`SLOPE_DIAG`, 1,00:1 acoplada à
-  velocidade horizontal), centro (`6..12`) envia em trajetória quase horizontal
-  (`SLOPE_FLAT`, 0,25:1 via `ball_suby` + `ballFracFlatTbl`, preservando o sinal
-  vertical de entrada) e base (`13..18`) envia em diagonal para baixo
-  (`SLOPE_DIAG`). Os quiques nas paredes superior e inferior usam reflexão
-  espelhada exata em `BALL_Y_MIN` (`0`) e `BALL_Y_MAX` (`183`) para passos de
-  1 e 2 scanlines; a trajetória é restaurada em `InitGame` e `ResetRally`.
+* rebatidas direcionais e extremas em 5 zonas (Rodada 16B, expandida na Rodada
+  19B): contatos válidos no paddle calculam `u = clamp((ball_y + 1) - paddle_y,
+  0, 18)` em `ApplyBallRebound` (Overscan) e selecionam uma de cinco trajetórias
+  simétricas (`3/4/5/4/3`) via `zoneTbl` e `zoneSlopeTbl` (`ball_slope`,
+  `ball_suby`, `ball_dy`): extremo superior (`0..2`) envia em diagonal acentuada
+  para cima (`SLOPE_STEEP`, `1,50:1`), superior intermediário (`3..6`) em
+  diagonal para cima (`SLOPE_DIAG`, `1,00:1`), centro (`7..11`) quase horizontal
+  (`SLOPE_FLAT`, `0,25:1`, preservando o sentido vertical de entrada), inferior
+  intermediário (`12..15`) em diagonal para baixo (`SLOPE_DIAG`, `1,00:1`) e
+  extremo inferior (`16..18`) em diagonal acentuada para baixo (`SLOPE_STEEP`,
+  `1,50:1`). Os quiques nas paredes superior e inferior usam reflexão espelhada
+  exata em `BALL_Y_MIN` (`0`) e `BALL_Y_MAX` (`183`) para passos de `1..3`
+  scanlines; a trajetória é restaurada em `InitGame` e `ResetRally`.
 * velocidade vertical balanceada dos paddles (Rodada 17): `UpdatePlayers` e
   `UpdateAI` compartilham uma média determinística de `1,5` scanline/frame
   alternando passos de `1` e `2` scanlines em quadros ímpares/pares
@@ -55,13 +57,14 @@ Funcionalidades:
   compartilham velocidade idêntica e clamping seguro em
   `[PLAYER_Y_MIN (0), PLAYER_Y_MAX (166)]`, com resposta imediata ao joystick e
   ausência total de deslocamento ao soltar o comando.
-* previsão geométrica de interceptação da IA (Rodada 18B): quando a bola se
-  aproxima de P1 (`ball_dx == DIR_RIGHT`), `UpdateAI` chama `PredictBallY`
-  (posicionada na folga de `ALIGN 256` em `$F583..$F5FF`, +0 B ROM, +0 B RAM).
-  Enquanto `ball_x < AI_PREDICT_X_MIN` (`72`), P1 acompanha `ball_y` de forma
-  reativa; a partir de `ball_x >= 72`, calcula a linha exata de interceptação
-  em `AI_P1_INTERCEPT_X` (`138`) usando `dy = dx` (`SLOPE_DIAG`) ou
-  `dy = dx >> 2` (`SLOPE_FLAT`) com reflexão espelhada única exata em
+* previsão geométrica de interceptação da IA (Rodada 18B, estendida na Rodada
+  19B): quando a bola se aproxima de P1 (`ball_dx == DIR_RIGHT`), `UpdateAI`
+  chama `PredictBallY` (posicionada na folga de `ALIGN 256` em `$F592..$F5FF`,
+  +0 B ROM, +0 B RAM). Enquanto `ball_x < AI_PREDICT_X_MIN` (`72`), P1 acompanha
+  `ball_y` de forma reativa; a partir de `ball_x >= 72`, calcula a linha exata
+  de interceptação em `AI_P1_INTERCEPT_X` (`138`) nas três inclinações
+  (`dy = dx` em `SLOPE_DIAG`, `dy = dx >> 2` em `SLOPE_FLAT` e
+  `dy = dx + (dx >> 1)` em `SLOPE_STEEP`) com reflexão espelhada única exata em
   `BALL_Y_MIN` (`0`) e `BALL_Y_MAX` (`183`). O intervalo de reação de 4 frames,
   a velocidade máxima de `1,5` sl/f, `AI_DEADZONE`, o retorno ao centro em
   `DIR_LEFT` e a supressão de disparos permanecem inalterados.

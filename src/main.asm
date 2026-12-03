@@ -1007,54 +1007,65 @@ UpdateBall:
 .storeX:
     STA ball_x              ; 3
 
-    ; ---- Vertical movement (Round 16B: SLOPE_DIAG / SLOPE_FLAT + mirror) ----
-    ; Y holds clamped ball_hits (0..12); X holds extra step (0 or 1).
-    ; SLOPE_DIAG (0): step_y = 1 + X (1..2 scanlines/frame, ~1.00:1 with vx).
-    ; SLOPE_FLAT (1): accumulate ballFracFlatTbl[Y] (~0.25 * vx) in ball_suby;
-    ;                 Carry=0 -> 0 scanlines, Carry=1 -> 1 scanline (X = 0).
-    LDA ball_slope          ; 3
-    BEQ .moveVertical       ; 2/3 SLOPE_DIAG -> use X (0 or 1) directly
+    ; ---- Vertical movement (Round 16B, extended Round 19B for SLOPE_STEEP) ----
+    ; Y holds clamped ball_hits (0..12); X holds extra horizontal step (0 or 1).
+    ;   SLOPE_DIAG  (0): step_y = 1 + X (1..2 scanlines/frame, exact 1.00:1)
+    ;   SLOPE_FLAT  (1): ball_suby += ballFracFlatTbl[Y] (0..1 sl/f, exact 0.25:1)
+    ;   SLOPE_STEEP (2): X=1 -> step_y = 3; X=0 -> ball_suby += $80, step_y = 1+C
+    ;                    (1..3 scanlines/frame, exact 1.50:1 across all 5 tiers)
+    INX                     ; 2   X = step_x (1 or 2)
+    LDA ball_slope          ; 3   0=DIAG, 1=FLAT, 2=STEEP
+    BEQ .stepFromX          ; 2/3 SLOPE_DIAG -> step_y = step_x
+    CMP #SLOPE_FLAT         ; 2
+    BNE .steepStep          ; 2/3 SLOPE_STEEP (2)
     LDA ballFracFlatTbl,Y   ; 4   $40, $50, $60, $70, or $80 (0.25 * vx)
     CLC                     ; 2
     ADC ball_suby           ; 3
     STA ball_suby           ; 3
     BCC .done               ; 2/3 Carry=0 -> 0 scanlines this frame
-    LDX #0                  ; 2   Carry=1 -> 1 scanline (step = 1 + 0)
+    LDA #1                  ; 2   Carry=1 -> 1 scanline
+    BNE .haveStepA          ; 3   unconditional (A = 1)
+.steepStep:
+    CPX #2                  ; 2   step_x == 2? (Carry=1 if X==2, Carry=0 if X==1)
+    BCS .addCarryToX        ; 2/3 X==2 -> TXA (2) + ADC #0 (C=1) = 3
+    LDA ball_suby           ; 3   X==1, Carry=0 here
+    ADC #$80                ; 2   +$80 toggle -> Carry = 0 or 1
+    STA ball_suby           ; 3
+.addCarryToX:
+    TXA                     ; 2   A = X (preserves Carry)
+    ADC #0                  ; 2   X=2 -> 3; X=1 -> 1 + Carry (1 or 2)
+    BNE .haveStepA          ; 3   unconditional (A in 1..3)
+.stepFromX:
+    TXA                     ; 2   A = step_x (1 or 2)
+.haveStepA:
+    STA tempCount           ; 3   tempCount = step_y (1, 2, or 3)
 .moveVertical:
     LDA ball_dy             ; 3
     BMI .moveBallUp         ; 2/3 DIR_UP ($FF)
-    ; Moving DOWN by (1 + X), reflecting excess off BALL_Y_MAX (183):
-    CPX #1                  ; 2   Carry = X (0 -> +1, 1 -> +2)
+    ; Moving DOWN by step_y (1..3), reflecting excess off BALL_Y_MAX (183):
     LDA ball_y              ; 3
-    ADC #1                  ; 2   y_new = ball_y + (1 + X) <= 185
+    CLC                     ; 2
+    ADC tempCount           ; 3   y_new = ball_y + step_y (1..186)
     CMP #(BALL_Y_MAX + 1)   ; 2   y_new > 183?
     BCC .storeY             ; 2/3 <= 183 -> store directly
-    ; Reflect excess: y_ref = BALL_Y_MAX - (y_new - BALL_Y_MAX). Carry=1 here.
-    SBC #BALL_Y_MAX         ; 2   A = excess (1 or 2)
-    EOR #$FF                ; 2   A = -(excess + 1)
+    ; Mirror reflect: y_ref = 2*BALL_Y_MAX - y_new = (255 - y_new) + 111 (180..182)
+    EOR #$FF                ; 2
     CLC                     ; 2
-    ADC #(BALL_Y_MAX + 1)   ; 2   A = BALL_Y_MAX - excess (182 or 181)
+    ADC #((2 * BALL_Y_MAX) - 255) ; 2   366 - y_new
     STA ball_y              ; 3
     LDA #DIR_UP             ; 2
     STA ball_dy             ; 3
     RTS                     ; 6
 .moveBallUp:
-    ; Moving UP by (1 + X), reflecting excess off BALL_Y_MIN (0):
+    ; Moving UP by step_y (1..3), reflecting excess off BALL_Y_MIN (0):
     LDA ball_y              ; 3
-    CPX #1                  ; 2   Carry = 1 iff X == 1 (step = 2)
-    BCS .up2                ; 2/3
     SEC                     ; 2
-    SBC #1                  ; 2   ball_y - 1 (Carry=1 iff >= 0)
+    SBC tempCount           ; 3   ball_y - step_y (Carry=1 iff >= 0)
     BCS .storeY             ; 2/3
-    JMP .reflectTop         ; 3   A = $FF (-1)
-.up2:
-    SBC #2                  ; 2   Carry=1 already -> ball_y - 2
-    BCS .storeY             ; 2/3
-.reflectTop:
-    ; Reflect excess: y_ref = -A ($FF -> 1, $FE -> 2)
-    EOR #$FF                ; 2   $FF -> 0, $FE -> 1
+    ; Mirror reflect: y_ref = -A ($FF..$FD -> 1..3)
+    EOR #$FF                ; 2
     CLC                     ; 2
-    ADC #1                  ; 2   0 -> 1, 1 -> 2
+    ADC #1                  ; 2
     STA ball_y              ; 3
     LDA #DIR_DOWN           ; 2
     STA ball_dy             ; 3
@@ -1491,19 +1502,16 @@ ApplyBallRebound:
     TAX                     ; 2   X = u in 0..18
     LDA #0                  ; 2
     STA ball_suby           ; 3   deterministic phase reset on valid rebound
-    LDA zoneTbl,X           ; 4   $FF (UP/DIAG), $00 (FLAT/keep dy), $01 (DOWN/DIAG)
-    BEQ .setFlat            ; 2/3
+    LDA zoneTbl,X           ; 4   $FF (UP), $00 (keep dy), $01 (DOWN)
+    BEQ .keepBallDy         ; 2/3 center zone preserves incoming ball_dy sign
     STA ball_dy             ; 3   DIR_UP or DIR_DOWN
-    LDA #SLOPE_DIAG         ; 2
-    STA ball_slope          ; 3
-    RTS                     ; 6
-.setFlat:
-    LDA #SLOPE_FLAT         ; 2   preserve incoming ball_dy sign
+.keepBallDy:
+    LDA zoneSlopeTbl,X      ; 4   SLOPE_STEEP (2), SLOPE_DIAG (0), or SLOPE_FLAT (1)
     STA ball_slope          ; 3
     RTS                     ; 6
 .noReboundDelay:
     ; Equalize non-rebound path (70 cycles from BEQ taken through RTS) to
-    ; match the rebound path (70..80 cycles) for deterministic overscan anchor.
+    ; match the rebound path (72..82 cycles) for deterministic overscan anchor.
     LDX #12                 ; 2
 .noRebLoop:
     DEX                     ; 2
@@ -1517,35 +1525,47 @@ reboundIncTbl:
     DC.B 0, 0, 1, 1         ; old dx right: P1/both reversed dx -> +1
     DC.B 0, 1, 0, 0         ; old dx left:  P0 reversed dx      -> +1
 
-; Directional paddle-zone lookup table (Round 16B, 19 entries for u = 0..18):
-;   u =  0..5  (6 rows) -> DIR_UP ($FF)   + SLOPE_DIAG
-;   u =  6..12 (7 rows) -> 0 (keep dy)    + SLOPE_FLAT
-;   u = 13..18 (6 rows) -> DIR_DOWN ($01) + SLOPE_DIAG
+; Five-zone paddle contact tables (Round 16B, expanded to 5 zones in Round 19B):
+;   u =  0..2  (3 rows) -> DIR_UP ($FF)   + SLOPE_STEEP (1.50:1)
+;   u =  3..6  (4 rows) -> DIR_UP ($FF)   + SLOPE_DIAG  (1.00:1)
+;   u =  7..11 (5 rows) -> 0 (keep dy)    + SLOPE_FLAT  (0.25:1)
+;   u = 12..15 (4 rows) -> DIR_DOWN ($01) + SLOPE_DIAG  (1.00:1)
+;   u = 16..18 (3 rows) -> DIR_DOWN ($01) + SLOPE_STEEP (1.50:1)
 zoneTbl:
-    DC.B DIR_UP,   DIR_UP,   DIR_UP,   DIR_UP,   DIR_UP,   DIR_UP
-    DC.B 0,        0,        0,        0,        0,        0,        0
-    DC.B DIR_DOWN, DIR_DOWN, DIR_DOWN, DIR_DOWN, DIR_DOWN, DIR_DOWN
+    DC.B DIR_UP,   DIR_UP,   DIR_UP
+    DC.B DIR_UP,   DIR_UP,   DIR_UP,   DIR_UP
+    DC.B 0,        0,        0,        0,        0
+    DC.B DIR_DOWN, DIR_DOWN, DIR_DOWN, DIR_DOWN
+    DC.B DIR_DOWN, DIR_DOWN, DIR_DOWN
+
+zoneSlopeTbl:
+    DC.B SLOPE_STEEP, SLOPE_STEEP, SLOPE_STEEP
+    DC.B SLOPE_DIAG,  SLOPE_DIAG,  SLOPE_DIAG,  SLOPE_DIAG
+    DC.B SLOPE_FLAT,  SLOPE_FLAT,  SLOPE_FLAT,  SLOPE_FLAT,  SLOPE_FLAT
+    DC.B SLOPE_DIAG,  SLOPE_DIAG,  SLOPE_DIAG,  SLOPE_DIAG
+    DC.B SLOPE_STEEP, SLOPE_STEEP, SLOPE_STEEP
 
 ; =============================================================================
-; PredictBallY (Round 18B)
+; PredictBallY (Round 18B, extended Round 19B for SLOPE_STEEP)
 ;
 ; Distance-gated geometric interception predictor for 1P AI (P1).
-; Resides in the ALIGN 256 slack after zoneTbl ($F583..$F5FF, single page,
+; Resides in the ALIGN 256 slack after zoneSlopeTbl ($F593..$F5FF, single page,
 ; zero page-crossing branches, +0 bytes total ROM, +0 bytes RAM).
 ;
-; Input:  ball_x (0..159), ball_y (0..183), ball_dy ($FF/1), ball_slope (0/1).
+; Input:  ball_x (0..159), ball_y (0..183), ball_dy ($FF/1), ball_slope (0..2).
 ;         Called from UpdateAI only when ball_dx == DIR_RIGHT.
 ; Output: A = predicted vertical target row (0..183) at AI_P1_INTERCEPT_X (138).
 ; Preserves: X (P1_CENTER), evRow (paddle step). Clobbers: A, Y, tempSwap.
 ;
 ; Behavior:
 ;   - ball_x < AI_PREDICT_X_MIN (72): returns current ball_y (reactive).
-;   - ball_x >= 72: computes dx = max(0, AI_P1_INTERCEPT_X - ball_x):
-;       * SLOPE_DIAG (0): dy = dx        (exact 1.00:1 across all speed tiers)
-;       * SLOPE_FLAT (1): dy = dx >> 2   (exact 0.25:1 across all speed tiers)
+;   - ball_x >= 72: computes dx = max(0, AI_P1_INTERCEPT_X - ball_x) (0..66):
+;       * SLOPE_DIAG  (0): dy = dx              (1.00:1, max 66)
+;       * SLOPE_FLAT  (1): dy = dx >> 2         (0.25:1, max 16)
+;       * SLOPE_STEEP (2): dy = dx + (dx >> 1)  (1.50:1, max 99 < 183)
 ;     Projects vertically along ball_dy with exact single-bounce mirror
 ;     reflection off BALL_Y_MIN (0) or BALL_Y_MAX (183):
-;       * Downward bounce (true sum S in 184..321, A = S mod 256):
+;       * Downward bounce (true sum S in 184..282, A = S mod 256):
 ;         (A EOR #$FF) + 111 == (255 - A) + 111 == (366 - S) mod 256.
 ;       * Upward bounce (ball_y < dy, Carry=0, A = (ball_y - dy) mod 256):
 ;         (A EOR #$FF) + 1 == dy - ball_y.
@@ -1553,7 +1573,8 @@ zoneTbl:
 ; Cycle cost (including RTS, excluding JSR 6):
 ;   Reactive (ball_x < 72):            17 cycles
 ;   Predictive SLOPE_DIAG:             49..57 cycles
-;   Predictive SLOPE_FLAT:             52..60 cycles (worst: flat bot-bounce)
+;   Predictive SLOPE_FLAT:             59..67 cycles
+;   Predictive SLOPE_STEEP:            63..71 cycles
 ; =============================================================================
 PredictBallY:
     LDA ball_x              ; 3
@@ -1565,15 +1586,23 @@ PredictBallY:
     BCS .predDxOk           ; 2/3
     LDA #0                  ; 2   already at/past P1 -> dy = 0 (track ball_y)
 .predDxOk:
-    LDY ball_slope          ; 3   0 = SLOPE_DIAG, 1 = SLOPE_FLAT
+    LDY ball_slope          ; 3   0=SLOPE_DIAG, 1=SLOPE_FLAT, 2=SLOPE_STEEP
     BEQ .predDyReady        ; 2/3 SLOPE_DIAG -> dy = dx (1.00:1)
-    LSR                     ; 2   dx / 2
+    DEY                     ; 2   0 if SLOPE_FLAT, 1 if SLOPE_STEEP
+    BNE .predSteep          ; 2/3 SLOPE_STEEP -> dy = 1.5 * dx
+    LSR                     ; 2   SLOPE_FLAT: dx / 2
     LSR                     ; 2   dx / 4 (0.25:1)
+    JMP .predDyReady        ; 3
+.predSteep:
+    STA tempSwap            ; 3   tempSwap = dx (0..66)
+    LSR                     ; 2   dx >> 1 (0..33)
+    CLC                     ; 2
+    ADC tempSwap            ; 3   dy = dx + (dx >> 1) (0..99 < 183)
 .predDyReady:
-    STA tempSwap            ; 3   tempSwap = dy (0..66)
+    STA tempSwap            ; 3   tempSwap = dy (0..99)
     LDA ball_dy             ; 3
     BMI .predUp             ; 2/3 DIR_UP ($FF)
-    ; Moving DOWN: S = ball_y + dy (max 183 + 66 = 249, or 321 if threshold=0)
+    ; Moving DOWN: S = ball_y + dy (max 183 + 99 = 282)
     LDA ball_y              ; 3
     CLC                     ; 2
     ADC tempSwap            ; 3   A = S mod 256; Carry=1 iff S >= 256

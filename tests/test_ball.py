@@ -126,6 +126,9 @@ class Mini6502:
             elif op == 0xAA:  # TAX
                 self.x = self._set_nz(self.a)
                 pc += 1
+            elif op == 0x8A:  # TXA
+                self.a = self._set_nz(self.x)
+                pc += 1
             elif op == 0xA8:  # TAY
                 self.y = self._set_nz(self.a)
                 pc += 1

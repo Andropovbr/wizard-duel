@@ -11,7 +11,7 @@ de qualquer implementação.
 ## 1. Rebatidas Extremas (Expansão para 5 Zonas de Contato no Paddle)
 
 **Registrado em:** Rodada 17 (Balanceamento da velocidade dos paddles)  
-**Status:** Proposto / Backlog (não implementado)
+**Status:** Implementado na Rodada 19B (zonas `3/4/5/4/3`, `SLOPE_STEEP = 2` em `1,50:1`; ver [estudo-rebatidas-extremas.md](estudo-rebatidas-extremas.md))
 
 ### Motivação
 
